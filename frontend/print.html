@@ -171,6 +171,7 @@
     let pricingRules = [];
     let pdfDoc = null;
     let pageColors = null;
+    let userTouchedColor = false;
     let currentPage = 1;
     let renderToken = 0;
     let totalPdfPages = storedMeta?.pageCount || 1;
@@ -211,7 +212,22 @@
         await renderPage();
         detectPdfPageColors(pdfDoc).then((res) => {
           pageColors = res.pageColors;
+          if (!userTouchedColor && p.capabilities?.supports_bw && p.capabilities?.supports_color) {
+            let detectedMode = 'bw';
+            if (res.colorPages > 0 && res.bwPages > 0) {
+              detectedMode = 'auto';
+            } else if (res.colorPages > 0) {
+              detectedMode = 'color';
+            }
+            if (detectedMode !== state.colorMode) {
+              state.colorMode = detectedMode;
+              document.querySelectorAll('#color-segments button').forEach((x) => {
+                x.setAttribute('aria-pressed', String(x.dataset.color === state.colorMode));
+              });
+            }
+          }
           updateSummary();
+          renderPage();
         }).catch(() => {});
       } else if (storedMeta) {
         document.getElementById('file-name-label').textContent = storedMeta.filename;
@@ -231,6 +247,7 @@
         <button type="button" class="capsule-btn" data-color="${o.val}" aria-pressed="${state.colorMode === o.val}">${o.label}</button>
       `).join('');
       colorGroup.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
+        userTouchedColor = true;
         state.colorMode = b.dataset.color;
         colorGroup.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
         updateSummary();
