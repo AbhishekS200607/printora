@@ -65,26 +65,21 @@ export async function initCheckoutPage() {
       currentPayment = created.payment;
     }
 
+    summaryEl.className = 'grouped-list no-mobile-blur';
     summaryEl.innerHTML = `
-      <h2 style="font-size:1.05rem;font-weight:700;margin-bottom:4px;">Order summary</h2>
-      <div class="row-between" style="font-size:0.9375rem;">
+      <div class="grouped-row">
         <span style="color:var(--text-secondary);">File</span>
-        <strong style="max-width:65%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(currentJob.document_name)}</strong>
+        <strong style="max-width:62%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(currentJob.document_name)}</strong>
       </div>
-      <div class="row-between" style="font-size:0.9375rem;">
-        <span style="color:var(--text-secondary);">Pages</span>
-        <strong>${currentJob.selected_pages_count}</strong>
+      <div class="grouped-row">
+        <span style="color:var(--text-secondary);">Pages & Copies</span>
+        <strong>${currentJob.selected_pages_count} pages × ${currentJob.copies}</strong>
       </div>
-      <div class="row-between" style="font-size:0.9375rem;">
-        <span style="color:var(--text-secondary);">Copies</span>
-        <strong>${currentJob.copies}</strong>
-      </div>
-      <div class="row-between" style="font-size:0.9375rem;">
+      <div class="grouped-row">
         <span style="color:var(--text-secondary);">Print</span>
         <strong>${currentJob.color_mode === 'color' ? 'Colour' : 'B&W'} · ${currentJob.duplex ? 'Duplex' : 'Single-sided'}</strong>
       </div>
-      <hr style="border:none;border-top:1px solid var(--border);margin:6px 0;" />
-      <div class="row-between" style="font-size:1.25rem;">
+      <div class="grouped-row" style="font-size:1.15rem;">
         <strong>Total</strong>
         <strong style="color:var(--primary);">${formatPaise(currentJob.total_amount_paise)}</strong>
       </div>

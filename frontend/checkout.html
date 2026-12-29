@@ -19,8 +19,9 @@
         <button type="button" class="back-btn" onclick="history.back()" aria-label="Go back">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
         </button>
-        <h1 style="font-size:1.2rem;font-weight:700;">Checkout</h1>
+        <h1 class="large-title" style="font-size:1.55rem;">Checkout</h1>
       </div>
+      <button id="theme-toggle-btn" type="button" class="back-btn" aria-label="Toggle theme"></button>
     </header>
 
     <!-- Order Summary Card -->
@@ -65,8 +66,25 @@
     </details>
   </main>
 
+  <nav class="mobile-tab-bar" aria-label="Primary Mobile Navigation">
+    <a href="/" class="mobile-tab-item active">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+      <span>Print</span>
+    </a>
+    <a href="/history.html" class="mobile-tab-item">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+      <span>My Jobs</span>
+    </a>
+    <a href="/login.html" class="mobile-tab-item">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+      <span>Account</span>
+    </a>
+  </nav>
+
   <script type="module">
+    import { mountThemeToggleButton } from '/js/theme.js';
     import { initCheckoutPage } from '/js/checkout.js';
+    mountThemeToggleButton(document.getElementById('theme-toggle-btn'));
     initCheckoutPage();
   </script>
 </body>

@@ -2,14 +2,14 @@
   width: 100%;
   max-width: 480px;
   margin: 0 auto;
-  padding: 14px 16px 36px;
+  padding: 16px 16px calc(92px + env(safe-area-inset-bottom));
 }
 
 .desktop-split {
   width: 100%;
-  max-width: 980px;
+  max-width: 1020px;
   margin: 0 auto;
-  padding: 16px 16px 40px;
+  padding: 16px 16px calc(92px + env(safe-area-inset-bottom));
 }
 
 .print-layout {
@@ -31,21 +31,27 @@
   max-height: 40vh;
   width: auto !important;
   height: auto !important;
-  border-radius: 6px;
+  border-radius: 10px;
   box-shadow: var(--shadow-sm);
   background: #FFFFFF;
 }
 
-@media (min-width: 900px) {
+@media (min-width: 768px) {
   .mobile-shell {
-    margin-top: 18px;
+    margin-top: 24px;
     background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-xl);
-    padding: 24px 28px 32px;
-    box-shadow: var(--shadow-sm);
+    border: 1px solid var(--glass-border);
+    border-radius: var(--radius-glass);
+    padding: 26px 28px 34px;
+    box-shadow: var(--shadow-md);
   }
 
+  .desktop-split {
+    padding-bottom: 40px;
+  }
+}
+
+@media (min-width: 900px) {
   .print-layout {
     grid-template-columns: 1.05fr 0.95fr;
     align-items: start;

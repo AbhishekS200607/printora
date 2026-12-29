@@ -152,10 +152,10 @@ export async function initStatusPage() {
     if (receipt) {
       receiptEl.style.display = 'flex';
       receiptEl.innerHTML = `
-        <div class="row-between">
-          <div>
-            <span class="brand-wordmark" style="font-size:1.1rem;">printora<span class="brand-wordmark-dot">.</span></span>
-            <span class="brand-tagline" style="margin-left:6px;">Printing, Simplified.</span>
+        <div class="row-between" style="flex-wrap:wrap;gap:8px;">
+          <div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;">
+            <span class="brand-wordmark" style="font-size:1.15rem;white-space:nowrap;">printora<span class="brand-wordmark-dot">.</span></span>
+            <span class="brand-tagline">Printing, Simplified.</span>
           </div>
           <span class="demo-pill" style="font-size:0.75rem;padding:2px 10px;">${escapeHtml(receipt.summary_json?.statusLabel || (receipt.is_simulated ? 'Demo' : 'Paid'))}</span>
         </div>

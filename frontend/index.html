@@ -22,50 +22,47 @@
         <a href="/" class="brand-wordmark">printora<span class="brand-wordmark-dot">.</span></a>
         <div class="brand-tagline">Printing, Simplified.</div>
       </div>
-      <span id="printer-status-pill" class="status-pill online">
-        <span class="status-pill-dot"></span>
-        <span id="printer-status-text">Online</span>
-      </span>
+      <div class="row-wrap" style="gap:8px;">
+        <span id="printer-status-pill" class="status-pill online">
+          <span class="status-pill-dot"></span>
+          <span id="printer-status-text">Online</span>
+        </span>
+        <button id="theme-toggle-btn" type="button" class="back-btn" aria-label="Toggle theme"></button>
+      </div>
     </header>
 
-    <!-- Station Card -->
-    <section class="station-card" aria-label="Selected Print Station">
-      <div class="station-card-left">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--text-secondary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/>
-        </svg>
-        <div>
-          <div id="station-name" style="font-weight:700;font-size:0.95rem;">Loading station...</div>
-          <div id="station-location" style="font-size:0.85rem;color:var(--text-secondary);">Checking availability</div>
+    <!-- Large Apple-like Title -->
+    <section class="stack-sm">
+      <h1 class="large-title">Ready to print?</h1>
+      <p style="color:var(--text-secondary);font-size:0.95rem;">Select a station and drop your PDF to begin.</p>
+    </section>
+
+    <!-- Station Grouped Card -->
+    <section class="glass-card no-mobile-blur" style="padding:14px 16px;" aria-label="Selected Print Station">
+      <div class="row-between">
+        <div class="station-card-left">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/>
+          </svg>
+          <div>
+            <div id="station-name" style="font-weight:700;font-size:0.95rem;">Loading station...</div>
+            <div id="station-location" style="font-size:0.84rem;color:var(--text-secondary);">Checking availability</div>
+          </div>
         </div>
+        <button id="switch-station-btn" type="button" class="btn btn-secondary" style="min-height:40px;padding:0 14px;font-size:0.84rem;">Switch</button>
       </div>
-      <button id="switch-station-btn" type="button" class="btn btn-ghost" style="min-height:36px;font-size:0.85rem;">Switch</button>
     </section>
 
-    <!-- Hero Illustration & Heading -->
-    <section class="stack-sm" style="align-items:center;text-align:center;padding-top:6px;">
-      <svg width="112" height="96" viewBox="0 0 120 100" fill="none" aria-hidden="true">
-        <path d="M88 18L95 10M96 26L106 23M80 12L82 3" stroke="#0E7449" stroke-width="3.2" stroke-linecap="round"/>
-        <path d="M36 24H84V38H36V24Z" fill="#FFFFFF" stroke="#171C19" stroke-width="3.5" stroke-linejoin="round"/>
-        <rect x="20" y="38" width="80" height="34" rx="8" fill="#FFFFFF" stroke="#171C19" stroke-width="3.5"/>
-        <circle cx="82" cy="51" r="3.5" fill="#0E7449"/>
-        <rect x="34" y="58" width="52" height="28" rx="3" fill="#FFFFFF" stroke="#171C19" stroke-width="3.5"/>
-        <line x1="44" y1="68" x2="76" y2="68" stroke="#0E7449" stroke-width="3" stroke-linecap="round"/>
-        <line x1="44" y1="76" x2="66" y2="76" stroke="#171C19" stroke-width="3" stroke-linecap="round"/>
-      </svg>
-      <h1 style="font-size:1.75rem;font-weight:800;letter-spacing:-0.03em;">Ready to print?</h1>
-    </section>
-
-    <!-- Dashed Upload Box -->
-    <section id="upload-dropzone" class="upload-box" tabindex="0" role="button" aria-label="Choose a PDF file to print">
+    <!-- Glass Upload Dropzone -->
+    <section id="upload-dropzone" class="upload-box glass-card" tabindex="0" role="button" aria-label="Choose a PDF file to print" style="border:1.5px dashed var(--mint-border);">
       <input id="pdf-file-input" type="file" accept="application/pdf,.pdf" class="sr-only" />
-      <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="#0E7449" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
         <polyline points="14 2 14 8 20 8"/>
-        <rect x="7" y="13" width="10" height="5" rx="1" fill="#0E7449" stroke="none"/>
+        <rect x="7" y="13" width="10" height="5" rx="1" fill="var(--primary)" stroke="none"/>
         <text x="12" y="17" text-anchor="middle" fill="#FFFFFF" font-size="4.5" font-weight="700" font-family="sans-serif" stroke="none">PDF</text>
       </svg>
-      <button id="choose-pdf-btn" type="button" class="btn btn-primary" style="padding:0 26px;">
+      <button id="choose-pdf-btn" type="button" class="btn btn-primary" style="padding:0 28px;">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>
         </svg>
@@ -76,12 +73,30 @@
 
     <div id="upload-progress-wrap" style="display:none;"></div>
 
-    <!-- Optional Sign-in Footer -->
+    <!-- Desktop / Tablet Footer Nav -->
     <footer id="home-footer-nav" class="row-wrap" style="justify-content:center;padding-top:4px;"></footer>
   </main>
 
+  <!-- Apple-like Mobile Bottom Tab Bar (< 768px) -->
+  <nav class="mobile-tab-bar" aria-label="Primary Mobile Navigation">
+    <a href="/" class="mobile-tab-item active">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+      <span>Print</span>
+    </a>
+    <a href="/history.html" class="mobile-tab-item">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+      <span>My Jobs</span>
+    </a>
+    <a href="/login.html" class="mobile-tab-item">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+      <span>Account</span>
+    </a>
+  </nav>
+
   <script type="module">
+    import { mountThemeToggleButton } from '/js/theme.js';
     import { initHomePage } from '/js/app.js';
+    mountThemeToggleButton(document.getElementById('theme-toggle-btn'));
     initHomePage();
   </script>
 </body>
