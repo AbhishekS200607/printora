@@ -10,7 +10,7 @@ import { paymentService } from '../payments/payment.service.js';
 import { gmailObserverService } from '../payments/gmail-observer.service.js';
 import { verificationAdapter } from '../payments/verification.adapter.js';
 import { Errors } from '../utils/errors.js';
-import { sha256 } from '../utils/crypto.js';
+import { sha256, randomToken } from '../utils/crypto.js';
 
 export async function adminRoutes(fastify) {
   // All admin routes require explicit admin role
@@ -159,6 +159,33 @@ export async function adminRoutes(fastify) {
 
     realtimeHub.broadcast('printer.updated', updated, { public: true });
     return { printer: updated };
+  });
+
+  // Rotate / generate station-specific printer agent token (returned once, stored as SHA-256 hash)
+  fastify.post('/api/admin/printers/:printerId/rotate-token', async (request) => {
+    const actor = await requireAdmin(request);
+    const printer = await repo.getPrinterByIdOrCode(request.params.printerId);
+    if (!printer) throw Errors.notFound('Printer');
+
+    const plainToken = `pnt_${randomToken(24)}`;
+    await repo.updatePrinter(printer.id, {
+      agent_token_hash: sha256(plainToken)
+    });
+
+    await repo.addAuditLog({
+      actor_type: 'admin',
+      actor_id: actor.userId,
+      action: 'printer.rotate_agent_token',
+      resource_type: 'printer',
+      resource_id: printer.id,
+      ip_hash: sha256(request.ip || '')
+    });
+
+    return {
+      stationCode: printer.station_code,
+      agentToken: plainToken,
+      note: 'Store this token in the Raspberry Pi agent environment. It will not be shown again.'
+    };
   });
 
   // Payments history

@@ -40,3 +40,49 @@ test('Fix 1: 007_fix_claim_next_print_job returns id column and localStore claim
   assert.equal(claimed.id, job.id);
   assert.equal(localStore.printers.get('11111111-1111-4111-8111-111111111101').active_lease_job_id, job.id);
 });
+
+test('Fix 2: Admin rotates station agent token and agent authenticates with new token only', async () => {
+  const { buildApp } = await import('../../src/app.js');
+  const { sha256 } = await import('../../src/utils/crypto.js');
+  resetLocalStore();
+  const app = await buildApp();
+
+  // Admin login
+  const loginRes = await app.inject({
+    method: 'POST',
+    url: '/api/auth/login',
+    payload: { email: 'admin@smartprint.local', password: 'Admin@12345' }
+  });
+  const rawCookie = loginRes.headers['set-cookie'];
+  const adminCookie = (Array.isArray(rawCookie) ? rawCookie[0] : rawCookie).split(';')[0];
+
+  const rotRes = await app.inject({
+    method: 'POST',
+    url: '/api/admin/printers/LIB-01/rotate-token',
+    headers: { cookie: adminCookie }
+  });
+  assert.equal(rotRes.statusCode, 200);
+  const { agentToken } = rotRes.json();
+  assert.ok(agentToken.startsWith('pnt_'));
+  assert.equal(localStore.printers.get('11111111-1111-4111-8111-111111111101').agent_token_hash, sha256(agentToken));
+
+  // Old token rejected
+  const badHb = await app.inject({
+    method: 'POST',
+    url: '/api/agent/heartbeat',
+    headers: { 'x-printer-station': 'LIB-01', 'x-printer-token': 'agent-secret-lib-01' },
+    payload: { status: 'online' }
+  });
+  assert.equal(badHb.statusCode, 401);
+
+  // New token accepted
+  const goodHb = await app.inject({
+    method: 'POST',
+    url: '/api/agent/heartbeat',
+    headers: { 'x-printer-station': 'LIB-01', 'x-printer-token': agentToken },
+    payload: { status: 'online' }
+  });
+  assert.equal(goodHb.statusCode, 200);
+
+  await app.close();
+});

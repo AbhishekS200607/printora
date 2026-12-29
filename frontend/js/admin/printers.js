@@ -36,12 +36,21 @@ export async function initAdminPrinters() {
                 <button class="btn btn-secondary" data-pid="${p.id}" data-act="clear_jam">Clear Jam</button>
                 <button class="btn btn-danger" data-pid="${p.id}" data-act="paper_jam">Inject Jam</button>
                 <button class="btn btn-danger" data-pid="${p.id}" data-act="paper_empty">Inject Paper Empty</button>
+                <button class="btn btn-primary" data-rotate="${p.id}">Rotate Agent Token</button>
               </div>
             </div>
           </div>
         </article>
       `;
     }).join('');
+
+    listEl.querySelectorAll('[data-rotate]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const res = await apiFetch(`/admin/printers/${btn.dataset.rotate}/rotate-token`, { method: 'POST' });
+        alert(`New Agent Token for ${res.stationCode} (copy now — shown once):\n\n${res.agentToken}`);
+        notify('SUCCESS', 'Token rotated', `New agent token generated for ${res.stationCode}.`);
+      });
+    });
 
     listEl.querySelectorAll('[data-act]').forEach((btn) => {
       btn.addEventListener('click', async () => {
