@@ -109,11 +109,21 @@ export const paymentReconciliationService = {
 
   /**
    * Recomputes FIFO payment session queue positions.
-   * When fifoExclusiveSlot is enabled, only the oldest PENDING session per amount
-   * holds the ACTIVE slot; later identical-amount sessions wait in FIFO order.
+   * In Supabase mode, executes in a single atomic PostgreSQL RPC.
    */
   async recalculateFifoQueue() {
     const settings = await this.getPaymentSettings();
+
+    if (!env.localDevMode) {
+      const { data, error } = await getSupabaseAdmin().rpc('recalculate_payment_fifo_queue', {
+        p_exclusive_slot: settings.fifoExclusiveSlot
+      });
+      if (error) throw error;
+      const pendingCount = Number(data ?? 0);
+      realtimeHub.broadcast('payment.queue_updated', { pendingCount }, { public: false });
+      return pendingCount;
+    }
+
     const allPayments = await repo.listPayments(500);
     const pending = allPayments
       .filter((p) => p.status === 'PENDING')
@@ -132,15 +142,17 @@ export const paymentReconciliationService = {
           slotStatus = 'ACTIVE';
         }
       }
-      await repo.updatePayment(p.id, {
-        queue_position: pos,
-        slot_status: slotStatus
-      });
+      if (p.queue_position !== pos || p.slot_status !== slotStatus) {
+        await repo.updatePayment(p.id, {
+          queue_position: pos,
+          slot_status: slotStatus
+        });
+      }
     }
 
-    // Mark non-pending payments as DONE
+    // Mark non-pending payments as DONE only if needed
     for (const p of allPayments) {
-      if (p.status !== 'PENDING' && p.slot_status !== 'DONE') {
+      if (p.status !== 'PENDING' && (p.slot_status !== 'DONE' || p.queue_position !== null)) {
         await repo.updatePayment(p.id, { slot_status: 'DONE', queue_position: null });
       }
     }
