@@ -3,6 +3,7 @@ import { repo } from '../repositories/store.repository.js';
 import { requireAdmin } from '../middleware/admin.js';
 import { queueService } from '../printing/queue.service.js';
 import { virtualSimulator } from '../printing/simulator.service.js';
+import { storageService } from '../services/storage.service.js';
 import { runCleanupPass } from '../workers/cleanup.worker.js';
 import { realtimeHub } from '../services/realtime.service.js';
 import { paymentReconciliationService } from '../payments/reconciliation.service.js';
@@ -98,18 +99,50 @@ export async function adminRoutes(fastify) {
     return reply.send(header + rows);
   });
 
-  // Resolve REVIEW_REQUIRED job
+  // Resolve REVIEW_REQUIRED or FAILED job (REQUEUE to reprint, COMPLETED, or CANCELLED)
   fastify.post('/api/admin/jobs/:jobId/resolve', async (request) => {
     const actor = await requireAdmin(request);
-    const { resolution } = request.body || {}; // 'COMPLETED' | 'CANCELLED' | 'FAILED'
-    if (!['COMPLETED', 'CANCELLED', 'FAILED'].includes(resolution)) {
-      throw Errors.unsupportedOption('Resolution must be COMPLETED, CANCELLED, or FAILED.');
+    const { resolution } = request.body || {}; // 'REQUEUE' | 'COMPLETED' | 'CANCELLED' | 'FAILED'
+    if (!['REQUEUE', 'COMPLETED', 'CANCELLED', 'FAILED'].includes(resolution)) {
+      throw Errors.unsupportedOption('Resolution must be REQUEUE, COMPLETED, CANCELLED, or FAILED.');
     }
-    const job = await queueService.transitionState(request.params.jobId, resolution, {
+
+    const targetStatus = resolution === 'REQUEUE' ? 'QUEUED' : resolution;
+    const extraUpdates = resolution === 'REQUEUE'
+      ? { failure_reason: null, lease_token: null, pages_printed: 0, queued_at: new Date().toISOString() }
+      : { lease_token: null };
+
+    const job = await queueService.transitionState(request.params.jobId, targetStatus, {
       actorType: 'admin',
       actorId: actor.userId,
-      message: `Admin resolved review job as ${resolution}`
+      message: `Admin resolved review job as ${resolution}`,
+      extraUpdates
     });
+
+    if (['COMPLETED', 'CANCELLED'].includes(targetStatus)) {
+      const file = await repo.getPrintFileByJobId(job.id);
+      if (file && file.status === 'STORED') {
+        await storageService.deleteTempPdf(file.storage_path).catch(() => {});
+        await repo.updatePrintFile(file.id, { status: 'DELETED', deleted_at: new Date().toISOString() });
+      }
+    }
+
+    // Clear printer error state if no unresolved failures remain
+    const remaining = await repo.listPrintJobs({ printerId: job.printer_id, limit: 100 });
+    const stillBlocked = remaining.some((j) => ['FAILED', 'REVIEW_REQUIRED'].includes(j.status));
+    if (!stillBlocked) {
+      const printer = await repo.getPrinterByIdOrCode(job.printer_id);
+      if (printer && printer.status === 'error') {
+        const updatedPrinter = await repo.updatePrinter(printer.id, {
+          status: 'online',
+          status_message: 'Ready to print',
+          active_lease_job_id: null,
+          lease_expires_at: null
+        });
+        realtimeHub.broadcast('printer.updated', updatedPrinter, { public: true });
+      }
+    }
+
     await repo.addAuditLog({
       actor_type: 'admin',
       actor_id: actor.userId,

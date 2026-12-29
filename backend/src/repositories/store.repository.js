@@ -499,9 +499,16 @@ export const repo = {
 
     const printer = localStore.printers.get(printerId);
     if (!printer || !printer.is_enabled) return null;
+    if (['error', 'maintenance', 'offline'].includes(printer.status)) return null;
     if (printer.active_lease_job_id && printer.lease_expires_at && new Date(printer.lease_expires_at).getTime() > Date.now()) {
       return null;
     }
+
+    // Block queue until any FAILED or REVIEW_REQUIRED job on this printer is resolved by admin
+    const hasUnresolvedFailure = Array.from(localStore.print_jobs.values()).some(
+      (j) => j.printer_id === printerId && ['FAILED', 'REVIEW_REQUIRED'].includes(j.status)
+    );
+    if (hasUnresolvedFailure) return null;
 
     const queued = Array.from(localStore.print_jobs.values())
       .filter((j) => j.printer_id === printerId && j.status === 'QUEUED')

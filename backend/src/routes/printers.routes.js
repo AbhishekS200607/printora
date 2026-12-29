@@ -57,13 +57,25 @@ export async function printersRoutes(fastify) {
     };
   });
 
-  // Printer Agent: heartbeat
+  // Printer Agent: heartbeat (never overwrites error/maintenance status or unresolved review blocks)
   fastify.post('/api/agent/heartbeat', async (request) => {
     const printer = await authenticatePrinterAgent(request);
     const { status, statusMessage, paperLevel, tonerLevel } = request.body || {};
+
+    const jobs = await repo.listPrintJobs({ printerId: printer.id, limit: 50 });
+    const hasUnresolvedFailure = jobs.some((j) => ['FAILED', 'REVIEW_REQUIRED'].includes(j.status));
+    const lockErrorState = ['error', 'maintenance'].includes(printer.status) || hasUnresolvedFailure;
+
+    const nextStatus = lockErrorState
+      ? printer.status
+      : (status || printer.status);
+    const nextMessage = lockErrorState
+      ? printer.status_message
+      : (statusMessage ?? printer.status_message);
+
     const updated = await repo.updatePrinter(printer.id, {
-      status: status || printer.status,
-      status_message: statusMessage ?? printer.status_message,
+      status: nextStatus,
+      status_message: nextMessage,
       paper_level: paperLevel ?? printer.paper_level,
       toner_level: tonerLevel ?? printer.toner_level,
       last_heartbeat_at: new Date().toISOString()
