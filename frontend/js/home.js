@@ -6,7 +6,6 @@ import { subscribeRealtime } from './realtime.js';
 import { openBottomSheet } from './components/bottom-sheet.js';
 import { mountBottomNav } from './components/bottom-nav.js';
 import { fetchSelectedStation, getStationDisplay } from './station.js';
-import { renderQrSvg } from './components/qr.js';
 
 function getTimeGreeting() {
   const hr = new Date().getHours();
@@ -111,10 +110,6 @@ export async function initHomeDashboard() {
 
   async function loadAll() {
     errWrap.style.display = 'none';
-    const dGrid = document.getElementById('desktop-stations-grid');
-    if (dGrid) {
-      dGrid.innerHTML = Array.from({ length: 3 }).map(() => `<div class="card stack-sm"><div class="skeleton" style="height:22px;width:60%;"></div><div class="skeleton" style="height:16px;width:80%;"></div></div>`).join('');
-    }
     try {
       const [session, stationRes, jobsRes] = await Promise.all([
         ensureGuestOrUserSession(),
@@ -142,7 +137,6 @@ export async function initHomeDashboard() {
       } else {
         renderSelectedPrinter();
       }
-      renderDesktopLanding(session, printers, selectedPrinter);
 
       const jobs = jobsRes.jobs || [];
       jobsCountEl.textContent = String(jobs.length);
@@ -162,9 +156,6 @@ export async function initHomeDashboard() {
       jobsCountEl.textContent = '0';
       totalSpendEl.textContent = '₹0.00';
       renderLowerSection([]);
-      if (dGrid) {
-        dGrid.innerHTML = `<div class="card stack-sm" style="grid-column:1/-1;border-color:var(--error);"><strong style="color:var(--error);">Failed to load stations</strong><p style="color:var(--text-secondary);font-size:0.9rem;">${escapeHtml(err.message || 'Network error')}</p></div>`;
-      }
     }
   }
 
@@ -201,50 +192,6 @@ export async function initHomeDashboard() {
     });
     const sheet = openBottomSheet({ title: 'Select print station', content: body });
   });
-
-  function renderDesktopLanding(session, list, activePrinter) {
-    const loginLink = document.getElementById('desktop-login-link');
-    if (loginLink && session?.authenticated && session.user) {
-      loginLink.textContent = session.user.fullName || 'Account';
-      loginLink.href = '/profile.html';
-    }
-
-    const qrWrap = document.getElementById('desktop-station-qr');
-    const qrName = document.getElementById('desktop-qr-station-name');
-    const targetPrinter = activePrinter || list[0];
-    if (qrWrap && targetPrinter) {
-      const stationUrl = `${window.location.origin}/?station=${encodeURIComponent(targetPrinter.station_code)}`;
-      qrWrap.innerHTML = renderQrSvg(stationUrl, { sizePx: 120, fg: '#141414', bg: '#FFFFFF' });
-      if (qrName) qrName.textContent = `${targetPrinter.name} (${targetPrinter.station_code})`;
-    }
-
-    const grid = document.getElementById('desktop-stations-grid');
-    if (!grid) return;
-    if (!list.length) {
-      grid.innerHTML = `<div class="card" style="grid-column:1/-1;">No active print stations found right now.</div>`;
-      return;
-    }
-    grid.innerHTML = list.map((p) => {
-      const disp = getStationDisplay(p);
-      return `
-        <div class="card stack-md">
-          <div class="row-between">
-            <strong style="font-size:1.05rem;">${escapeHtml(p.name)}</strong>
-            <span class="status-pill ${disp.pillClass}"><span class="status-pill-dot"></span>${disp.label}</span>
-          </div>
-          <div style="font-size:0.9rem;color:var(--text-secondary);">${escapeHtml(p.location)} · ${escapeHtml(p.station_code)}</div>
-          <div class="row-between" style="padding-top:8px;border-top:1px solid var(--border);">
-            <strong style="color:var(--primary);font-size:0.9rem;">${disp.queueText}</strong>
-            <a href="/upload.html?station=${encodeURIComponent(p.station_code)}" class="btn ${disp.isOnline ? 'btn-primary' : 'btn-secondary'}" style="min-height:38px;padding:0 16px;font-size:0.86rem;">
-              ${disp.isOnline ? 'Print here' : 'Offline'}
-            </a>
-          </div>
-        </div>
-      `;
-    }).join('');
-  }
-
-  document.getElementById('desktop-refresh-stations')?.addEventListener('click', loadAll);
 
   retryBtn.addEventListener('click', loadAll);
 
