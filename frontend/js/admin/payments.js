@@ -13,6 +13,7 @@ export async function initAdminPayments() {
   const recBody = document.getElementById('reconciliation-body');
   const gmailObsBody = document.getElementById('gmail-obs-body');
   const gmailStatusText = document.getElementById('gmail-status-text');
+  gmailStatusText?.closest('section')?.setAttribute('hidden', '');
   const gmailConnectBtn = document.getElementById('gmail-connect-btn');
   const gmailPollBtn = document.getElementById('gmail-poll-btn');
   const settingsForm = document.getElementById('payment-settings-form');
