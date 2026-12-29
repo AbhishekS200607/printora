@@ -660,6 +660,25 @@ export const repo = {
     return null;
   },
 
+  async getPaymentWithJobBySessionId(paymentSessionId) {
+    if (!env.localDevMode) {
+      const { data, error } = await getSupabaseAdmin()
+        .from('payments')
+        .select('*, print_jobs(*)')
+        .eq('payment_session_id', paymentSessionId)
+        .maybeSingle();
+      if (error) throw error;
+      if (!data) return null;
+      const { print_jobs, ...payment } = data;
+      const job = Array.isArray(print_jobs) ? print_jobs[0] : print_jobs;
+      return { payment, job };
+    }
+    const payment = await this.getPaymentBySessionId(paymentSessionId);
+    if (!payment) return null;
+    const job = await this.getPrintJobById(payment.job_id);
+    return { payment, job };
+  },
+
   async getPaymentByJobId(jobId) {
     if (!env.localDevMode) {
       const { data, error } = await getSupabaseAdmin()

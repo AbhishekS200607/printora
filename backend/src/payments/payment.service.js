@@ -1,4 +1,5 @@
 import { env } from '../config/env.js';
+import { getSupabaseAdmin } from '../config/supabase.js';
 import { repo } from '../repositories/store.repository.js';
 import { MockPaymentProvider } from './providers/mock.provider.js';
 import { UpiAuthorizedProvider } from './providers/upi-authorized.provider.js';
@@ -28,6 +29,51 @@ export const paymentService = {
       throw Errors.conflict(`Cannot initiate payment for job in status ${job.status}.`);
     }
 
+    const [settings, upiConfig] = await Promise.all([
+      paymentReconciliationService.getPaymentSettings(),
+      paymentReconciliationService.getUpiCheckoutConfig()
+    ]);
+    if (!settings.allowMockPayments && upiConfig.environment !== 'live') {
+      throw Errors.forbidden('Simulated payments are disabled in this environment.');
+    }
+
+    const provider = getProvider(upiConfig);
+    const paymentSessionId = `ps_${randomToken(12)}`;
+    const sessionMeta = await provider.createSession({
+      paymentSessionId,
+      orderCode: job.order_code,
+      amountPaise: job.total_amount_paise,
+      currency: 'INR',
+      expiresAt: new Date(Date.now() + settings.sessionTtlMinutes * 60 * 1000).toISOString()
+    });
+
+    if (!env.localDevMode) {
+      const { data, error } = await getSupabaseAdmin().rpc('create_payment_session_tx', {
+        p_job_id: job.id,
+        p_payment_session_id: paymentSessionId,
+        p_provider: provider.name,
+        p_provider_reference: sessionMeta.providerReference,
+        p_is_simulated: sessionMeta.isSimulated,
+        p_idempotency_key: idempotencyKey || '',
+        p_ttl_minutes: settings.sessionTtlMinutes,
+        p_exclusive_slot: settings.fifoExclusiveSlot
+      });
+      if (error) {
+        if (error.message?.startsWith('MAINTENANCE_MODE:')) throw Errors.maintenanceMode(error.message.split(':')[1]);
+        if (error.message?.startsWith('CONFLICT:')) throw Errors.conflict(error.message.split(':')[1]);
+        if (error.message?.startsWith('NOT_FOUND:')) throw Errors.notFound('Print job');
+        throw error;
+      }
+      if (data?.job?.status === 'AWAITING_PAYMENT') {
+        realtimeHub.broadcast('job.updated', data.job, {
+          userId: data.job.user_id,
+          guestSessionId: data.job.guest_session_id
+        });
+      }
+      realtimeHub.broadcast('payment.queue_updated', {}, { public: false });
+      return data.payment;
+    }
+
     const maintenance = await repo.getSetting('maintenance_mode', { bypassCache: true });
     if (maintenance?.enabled) {
       throw Errors.maintenanceMode(maintenance.message || 'Maintenance mode is active.');
@@ -39,25 +85,7 @@ export const paymentService = {
       return existing;
     }
 
-    const [settings, upiConfig] = await Promise.all([
-      paymentReconciliationService.getPaymentSettings(),
-      paymentReconciliationService.getUpiCheckoutConfig()
-    ]);
-    if (!settings.allowMockPayments && upiConfig.environment !== 'live') {
-      throw Errors.forbidden('Simulated payments are disabled in this environment.');
-    }
-
-    const provider = getProvider(upiConfig);
-    const paymentSessionId = `ps_${randomToken(12)}`;
     const expiresAt = new Date(Date.now() + settings.sessionTtlMinutes * 60 * 1000).toISOString();
-
-    const sessionMeta = await provider.createSession({
-      paymentSessionId,
-      orderCode: job.order_code,
-      amountPaise: job.total_amount_paise,
-      currency: 'INR',
-      expiresAt
-    });
 
     const payment = await repo.createPayment({
       payment_session_id: paymentSessionId,
@@ -86,13 +114,47 @@ export const paymentService = {
     return updatedPayment || payment;
   },
 
-  async processPaymentEvent({ paymentSessionId, eventId, status, amountPaise, reason, payload = {} }) {
-    const payment = await repo.getPaymentBySessionId(paymentSessionId);
+  async processPaymentEvent({ paymentSessionId, eventId, status, amountPaise, reason, payload = {}, existingPayment = null }) {
+    const payment = existingPayment || await repo.getPaymentBySessionId(paymentSessionId);
     if (!payment) throw Errors.notFound('Payment session');
 
     // Prevent mock events from ever affecting non-simulated live orders
     if (!payment.is_simulated && env.paymentProvider === 'mock') {
       throw Errors.forbidden('Mock payment events cannot affect live orders.');
+    }
+
+    if (!env.localDevMode) {
+      const settings = await paymentReconciliationService.getPaymentSettings();
+      const { data, error } = await getSupabaseAdmin().rpc('confirm_payment_and_enqueue_tx', {
+        p_payment_session_id: paymentSessionId,
+        p_event_id: eventId,
+        p_status: status,
+        p_amount_paise: Number(amountPaise),
+        p_reason: reason || null,
+        p_receipt_number: generateReceiptNumber(),
+        p_exclusive_slot: settings.fifoExclusiveSlot,
+        p_payload: payload || {}
+      });
+      if (error) {
+        if (error.message?.startsWith('NOT_FOUND:')) throw Errors.notFound('Payment session');
+        throw error;
+      }
+
+      if (!data.duplicate) {
+        realtimeHub.broadcast('payment.updated', { payment: data.payment, job: data.job }, {
+          userId: data.job?.user_id,
+          guestSessionId: data.job?.guest_session_id
+        });
+        realtimeHub.broadcast('job.updated', data.job, {
+          userId: data.job?.user_id,
+          guestSessionId: data.job?.guest_session_id
+        });
+        realtimeHub.broadcast('payment.queue_updated', {}, { public: false });
+        if (data.payment?.status === 'SUCCEEDED' && !process.env.NODE_TEST_CONTEXT) {
+          virtualSimulator.tick().catch(() => {});
+        }
+      }
+      return data;
     }
 
     // Idempotent event check
@@ -224,11 +286,11 @@ export const paymentService = {
     return { duplicate: false, payment, job: await repo.getPrintJobById(payment.job_id) };
   },
 
-  async simulateMockOutcome({ paymentSessionId, outcome, amountPaiseOverride }) {
+  async simulateMockOutcome({ paymentSessionId, outcome, amountPaiseOverride, existingPayment = null }) {
     if (!env.allowMockPayments) {
       throw Errors.forbidden('Simulated payments are disabled.');
     }
-    const payment = await repo.getPaymentBySessionId(paymentSessionId);
+    const payment = existingPayment || await repo.getPaymentBySessionId(paymentSessionId);
     if (!payment) throw Errors.notFound('Payment session');
 
     const provider = new MockPaymentProvider();
@@ -241,7 +303,8 @@ export const paymentService = {
         eventId: first.eventId,
         status: first.status,
         amountPaise: first.amountPaise,
-        reason: first.reason
+        reason: first.reason,
+        existingPayment: payment
       });
       // Replay exact same eventId to verify idempotency
       return this.processPaymentEvent({
@@ -249,7 +312,8 @@ export const paymentService = {
         eventId: first.eventId,
         status: first.status,
         amountPaise: first.amountPaise,
-        reason: first.reason
+        reason: first.reason,
+        existingPayment: payment
       });
     }
 
@@ -259,7 +323,8 @@ export const paymentService = {
       eventId: sim.eventId,
       status: sim.status,
       amountPaise: sim.amountPaise,
-      reason: sim.reason
+      reason: sim.reason,
+      existingPayment: payment
     });
   }
 };

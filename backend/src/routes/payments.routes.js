@@ -42,10 +42,10 @@ export async function paymentsRoutes(fastify) {
   // Get payment status
   fastify.get('/api/payments/sessions/:paymentSessionId', async (request) => {
     const actor = await requireActor(request);
-    const payment = await repo.getPaymentBySessionId(request.params.paymentSessionId);
-    if (!payment) throw Errors.notFound('Payment session');
+    const found = await repo.getPaymentWithJobBySessionId(request.params.paymentSessionId);
+    if (!found?.payment || !found?.job) throw Errors.notFound('Payment session');
 
-    const job = await repo.getPrintJobById(payment.job_id);
+    const { payment, job } = found;
     assertJobOwnership(actor, job);
     const upiConfig = await paymentReconciliationService.getUpiCheckoutConfig();
     return {
@@ -66,10 +66,10 @@ export async function paymentsRoutes(fastify) {
       throw Errors.forbidden('Simulated payments are disabled in this environment.');
     }
     const actor = await requireActor(request);
-    const payment = await repo.getPaymentBySessionId(request.params.paymentSessionId);
-    if (!payment) throw Errors.notFound('Payment session');
+    const found = await repo.getPaymentWithJobBySessionId(request.params.paymentSessionId);
+    if (!found?.payment || !found?.job) throw Errors.notFound('Payment session');
 
-    const job = await repo.getPrintJobById(payment.job_id);
+    const { payment, job } = found;
     assertJobOwnership(actor, job);
 
     const { outcome = 'SUCCEEDED', delayMs = 0, amountPaiseOverride } = request.body || {};
@@ -80,7 +80,8 @@ export async function paymentsRoutes(fastify) {
     const result = await paymentService.simulateMockOutcome({
       paymentSessionId: payment.payment_session_id,
       outcome: String(outcome).toUpperCase() === 'DELAYED' ? 'SUCCEEDED' : outcome,
-      amountPaiseOverride
+      amountPaiseOverride,
+      existingPayment: payment
     });
 
     return result;
