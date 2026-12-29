@@ -113,6 +113,10 @@ export async function jobsRoutes(fastify) {
       duplex = false,
       pagesPerSheet = 1,
       orientation = 'portrait',
+      fitToPage = true,
+      rotationDeg = 0,
+      cleanScan = false,
+      cornerStamp = '',
       colorPagesCount = null,
       bwPagesCount = null,
       idempotencyKey
@@ -150,6 +154,8 @@ export async function jobsRoutes(fastify) {
     const parsedRange = parseAndValidatePageRange(pageRange, printFile.page_count);
     const copiesInt = Number(copies);
     const pagesPerSheetInt = Number(pagesPerSheet);
+    const rotationInt = Number(rotationDeg) || 0;
+    const cleanStamp = String(cornerStamp || '').replace(/[\r\n\t]/g, ' ').trim().slice(0, 40);
     const colorCountInt = colorPagesCount === null || colorPagesCount === undefined ? null : Number(colorPagesCount);
     const bwCountInt = bwPagesCount === null || bwPagesCount === undefined ? null : Number(bwPagesCount);
 
@@ -161,9 +167,27 @@ export async function jobsRoutes(fastify) {
       selectedPagesCount: parsedRange.count,
       pagesPerSheet: pagesPerSheetInt,
       orientation,
+      rotationDeg: rotationInt,
+      cornerStamp: cleanStamp,
       colorPagesCount: colorCountInt,
       bwPagesCount: bwCountInt
     });
+
+    // Daily per-user/guest page abuse cap
+    const maxDailyPages = Number((await repo.getSetting('max_daily_pages_per_user')) ?? 250);
+    if (Number.isFinite(maxDailyPages) && maxDailyPages > 0) {
+      const todayJobs = await repo.listPrintJobs(
+        actor.userId ? { userId: actor.userId, limit: 200 } : { guestSessionId: actor.sessionId, limit: 200 }
+      );
+      const startOfDay = new Date();
+      startOfDay.setHours(0, 0, 0, 0);
+      const usedToday = todayJobs
+        .filter((j) => !['CANCELLED', 'FAILED', 'EXPIRED'].includes(j.status) && new Date(j.created_at) >= startOfDay)
+        .reduce((sum, j) => sum + (Number(j.selected_pages_count || 0) * Number(j.copies || 1)), 0);
+      if (usedToday + (parsedRange.count * copiesInt) > maxDailyPages) {
+        throw Errors.unsupportedOption(`Daily print limit of ${maxDailyPages} pages reached (${usedToday} pages used today).`);
+      }
+    }
 
     const pricingRules = await repo.listPricingRules();
     const price = calculatePrintPrice(pricingRules, {
@@ -194,6 +218,11 @@ export async function jobsRoutes(fastify) {
       duplex: Boolean(duplex),
       pages_per_sheet: pagesPerSheetInt,
       orientation,
+      fit_to_page: Boolean(fitToPage),
+      rotation_deg: rotationInt,
+      clean_scan: Boolean(cleanScan),
+      corner_stamp: cleanStamp || null,
+      bulk_discount_paise: price.bulkDiscountPaise || 0,
       color_pages_count: colorMode === 'auto' ? colorCountInt : null,
       bw_pages_count: colorMode === 'auto' ? bwCountInt : null,
       unit_price_paise: price.unitPricePaise,

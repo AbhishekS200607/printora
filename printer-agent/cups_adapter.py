@@ -109,6 +109,16 @@ class CupsPrinterAdapter:
             cmd.extend(["-o", f"number-up={int(job['pages_per_sheet'])}"])
         if job.get("orientation") == "landscape":
             cmd.extend(["-o", "landscape"])
+        if job.get("fit_to_page", True):
+            cmd.extend(["-o", "fit-to-page"])
+        rot_map = {90: 4, 180: 5, 270: 6}
+        rot = int(job.get("rotation_deg") or 0)
+        if rot in rot_map:
+            cmd.extend(["-o", f"orientation-requested={rot_map[rot]}"])
+        if job.get("clean_scan"):
+            cmd.extend(["-o", "brightness=115"])
+        if job.get("corner_stamp"):
+            cmd.extend(["-o", f"page-label={str(job['corner_stamp'])[:40]}"])
         if job.get("page_range") and job["page_range"] != "all":
             cmd.extend(["-P", str(job["page_range"])])
         cmd.append(pdf_path)

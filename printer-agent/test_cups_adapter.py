@@ -52,6 +52,19 @@ class TestCupsPrinterAdapter(unittest.TestCase):
         self.assertIn("number-up=4", cmd4)
         self.assertNotIn("landscape", cmd4)
 
+    def test_build_lp_command_supports_fit_rotate_clean_scan_and_stamp(self):
+        cmd = self.adapter.build_lp_command("/tmp/doc.pdf", {
+            **self.job,
+            "fit_to_page": True,
+            "rotation_deg": 90,
+            "clean_scan": True,
+            "corner_stamp": "Abhishek 21CS045",
+        })
+        self.assertIn("fit-to-page", cmd)
+        self.assertIn("orientation-requested=4", cmd)
+        self.assertIn("brightness=115", cmd)
+        self.assertIn("page-label=Abhishek 21CS045", cmd)
+
     @patch("cups_adapter.subprocess.run")
     def test_print_pdf_waits_for_ipp_completed_state(self, mock_run):
         mock_run.side_effect = [

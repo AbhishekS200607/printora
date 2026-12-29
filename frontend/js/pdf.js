@@ -37,6 +37,7 @@ export async function detectPdfPageColors(pdfDoc) {
 
   let colorPages = 0;
   let bwPages = 0;
+  const blankPages = [];
 
   for (let p = 1; p <= numPages; p++) {
     const page = await pdfDoc.getPage(p);
@@ -52,15 +53,20 @@ export async function detectPdfPageColors(pdfDoc) {
     const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
     const totalPixels = canvas.width * canvas.height;
     let colorPixels = 0;
+    let nonWhitePixels = 0;
     for (let i = 0; i < data.length; i += 4) {
       const r = data[i];
       const g = data[i + 1];
       const b = data[i + 2];
+      if (r < 245 || g < 245 || b < 245) nonWhitePixels++;
       const maxC = Math.max(r, g, b);
       const minC = Math.min(r, g, b);
       if (maxC > 25 && (maxC - minC) > 22) {
         colorPixels++;
       }
+    }
+    if ((nonWhitePixels / Math.max(1, totalPixels)) < 0.004) {
+      blankPages.push(p);
     }
     const isColor = (colorPixels / Math.max(1, totalPixels)) > 0.005;
     if (isColor) {
@@ -72,5 +78,5 @@ export async function detectPdfPageColors(pdfDoc) {
     }
   }
 
-  return { pageColors, colorPages, bwPages };
+  return { pageColors, blankPages, colorPages, bwPages };
 }

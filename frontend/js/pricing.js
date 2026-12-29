@@ -75,11 +75,14 @@ export function computeClientPrice(rules, {
     }
     const totalPages = sheetsPerCopy * copies;
     const perCopyPaise = (colorSheets * colorRule.price_per_page_paise) + (bwSheets * bwRule.price_per_page_paise);
+    const grossPaise = perCopyPaise * copies;
+    const bulkDiscountPaise = totalPages >= 50 ? Math.round(grossPaise * 0.10) : 0;
     return {
       unitPricePaise: Math.round(perCopyPaise / Math.max(1, sheetsPerCopy)),
       totalPages,
       sheetsPerCopy,
-      totalAmountPaise: perCopyPaise * copies
+      bulkDiscountPaise,
+      totalAmountPaise: grossPaise - bulkDiscountPaise
     };
   }
 
@@ -88,10 +91,13 @@ export function computeClientPrice(rules, {
   );
   if (!rule) return null;
   const totalPages = sheetsPerCopy * copies;
+  const grossPaise = rule.price_per_page_paise * totalPages;
+  const bulkDiscountPaise = totalPages >= 50 ? Math.round(grossPaise * 0.10) : 0;
   return {
     unitPricePaise: rule.price_per_page_paise,
     totalPages,
     sheetsPerCopy,
-    totalAmountPaise: rule.price_per_page_paise * totalPages
+    bulkDiscountPaise,
+    totalAmountPaise: grossPaise - bulkDiscountPaise
   };
 }

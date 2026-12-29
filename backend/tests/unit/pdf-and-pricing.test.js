@@ -108,4 +108,15 @@ test('N-up pricing and Smart Color Split validation/billing work deterministical
     }),
     (err) => err.code === 'UNSUPPORTED_OPTION'
   );
+
+  // Bulk discount: 50 pages at 200p = 10000p gross -> 10% off (1000p) = 9000p
+  const bulk = calculatePrintPrice(rules, {
+    paperSize: 'A4',
+    colorMode: 'bw',
+    duplex: false,
+    selectedPagesCount: 50,
+    copies: 1
+  });
+  assert.equal(bulk.bulkDiscountPaise, 1000);
+  assert.equal(bulk.totalAmountPaise, 9000);
 });

@@ -12,6 +12,8 @@ export function validateCapabilities(capabilities, options) {
     selectedPagesCount,
     pagesPerSheet = 1,
     orientation = 'portrait',
+    rotationDeg = 0,
+    cornerStamp = '',
     colorPagesCount = null,
     bwPagesCount = null
   } = options;
@@ -45,6 +47,12 @@ export function validateCapabilities(capabilities, options) {
   }
   if (!['portrait', 'landscape'].includes(orientation)) {
     throw Errors.unsupportedOption('Orientation must be portrait or landscape.');
+  }
+  if (![0, 90, 180, 270].includes(Number(rotationDeg))) {
+    throw Errors.unsupportedOption('Rotation must be 0, 90, 180, or 270 degrees.');
+  }
+  if (cornerStamp && String(cornerStamp).length > 40) {
+    throw Errors.unsupportedOption('Corner stamp must be 40 characters or fewer.');
   }
   if (duplex && !capabilities.supports_duplex) {
     throw Errors.unsupportedOption('Selected printer does not support double-sided (duplex) printing.');
@@ -101,7 +109,9 @@ export function calculatePrintPrice(pricingRules, {
 
     const totalPagesPrinted = sheetsPerCopy * copies;
     const perCopyPaise = (colorSheets * colorRule.price_per_page_paise) + (bwSheets * bwRule.price_per_page_paise);
-    const totalAmountPaise = perCopyPaise * copies;
+    const grossAmountPaise = perCopyPaise * copies;
+    const bulkDiscountPaise = totalPagesPrinted >= 50 ? Math.round(grossAmountPaise * 0.10) : 0;
+    const totalAmountPaise = grossAmountPaise - bulkDiscountPaise;
 
     return {
       unitPricePaise: Math.round(perCopyPaise / Math.max(1, sheetsPerCopy)),
@@ -109,6 +119,7 @@ export function calculatePrintPrice(pricingRules, {
       sheetsPerCopy,
       colorSheets,
       bwSheets,
+      bulkDiscountPaise,
       totalAmountPaise,
       currency: 'INR'
     };
@@ -124,12 +135,15 @@ export function calculatePrintPrice(pricingRules, {
 
   const unitPricePaise = rule.price_per_page_paise;
   const totalPagesPrinted = sheetsPerCopy * copies;
-  const totalAmountPaise = unitPricePaise * totalPagesPrinted;
+  const grossAmountPaise = unitPricePaise * totalPagesPrinted;
+  const bulkDiscountPaise = totalPagesPrinted >= 50 ? Math.round(grossAmountPaise * 0.10) : 0;
+  const totalAmountPaise = grossAmountPaise - bulkDiscountPaise;
 
   return {
     unitPricePaise,
     totalPagesPrinted,
     sheetsPerCopy,
+    bulkDiscountPaise,
     totalAmountPaise,
     currency: 'INR'
   };

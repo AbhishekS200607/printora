@@ -29,6 +29,10 @@
       This station is offline. Switch to an online station before confirming.
     </div>
 
+    <div id="smart-route-banner" class="card row-between" style="display:none;background:var(--primary-soft);border-color:var(--primary);gap:10px;flex-wrap:wrap;"></div>
+
+    <div id="blank-pages-banner" class="card row-between" style="display:none;background:var(--warning-soft);border-color:var(--warning);gap:10px;flex-wrap:wrap;"></div>
+
     <div class="print-layout">
       <!-- Interactive PDF Preview -->
       <section class="preview-stage" aria-label="PDF Page Preview">
@@ -39,7 +43,10 @@
           </div>
           <button id="next-page-btn" type="button" class="preview-arrow-btn" aria-label="Next page">›</button>
         </div>
-        <div id="page-indicator" class="preview-page-pill">1 of 1</div>
+        <div class="row-wrap" style="justify-content:center;gap:8px;">
+          <div id="page-indicator" class="preview-page-pill">1 of 1</div>
+          <button id="rotate-page-btn" type="button" class="btn btn-secondary" style="min-height:30px;padding:0 12px;font-size:0.78rem;border-radius:9999px;" title="Rotate 90°">↻ Rotate</button>
+        </div>
       </section>
 
       <!-- Settings & Confirm -->
@@ -111,6 +118,31 @@
           <div id="paper-row" class="grouped-row" style="display:none;">
             <label class="setting-label" for="paper-select">Paper</label>
             <select id="paper-select" class="select-compact"></select>
+          </div>
+
+          <!-- Fit to Page & Clean Scan -->
+          <div class="grouped-row">
+            <span class="setting-label">Fit to page</span>
+            <div id="fit-segments" class="capsule-group" role="group" aria-label="Fit to page">
+              <button type="button" class="capsule-btn" data-fit="true" aria-pressed="true">Fit</button>
+              <button type="button" class="capsule-btn" data-fit="false" aria-pressed="false">Actual</button>
+            </div>
+          </div>
+
+          <div class="grouped-row">
+            <span class="setting-label">Clean scan</span>
+            <div id="clean-segments" class="capsule-group" role="group" aria-label="Scan contrast boost">
+              <button type="button" class="capsule-btn" data-clean="false" aria-pressed="true">Off</button>
+              <button type="button" class="capsule-btn" data-clean="true" aria-pressed="false">Boost</button>
+            </div>
+          </div>
+
+          <div class="grouped-row" style="flex-direction:column;align-items:stretch;gap:6px;">
+            <div class="row-between">
+              <label class="setting-label" for="corner-stamp-input">Corner stamp</label>
+              <span style="font-size:0.78rem;color:var(--text-secondary);">Optional</span>
+            </div>
+            <input id="corner-stamp-input" class="input" type="text" maxlength="40" placeholder="e.g. Abhishek · 21CS045" style="min-height:40px;font-size:0.88rem;" />
           </div>
         </div>
 
@@ -185,16 +217,43 @@
       copies: 1,
       pageRange: 'all',
       pagesPerSheet: 1,
-      orientation: 'portrait'
+      orientation: 'portrait',
+      fitToPage: true,
+      rotationDeg: 0,
+      cleanScan: false,
+      cornerStamp: ''
     };
 
     async function init() {
-      const [{ printer: p }, { rules }] = await Promise.all([
+      const [{ printer: p }, { rules }, allPrintersRes] = await Promise.all([
         apiFetch(`/printers/${encodeURIComponent(stationCode)}`),
-        apiFetch('/pricing')
+        apiFetch('/pricing'),
+        apiFetch('/printers').catch(() => ({ printers: [] }))
       ]);
       printer = p;
       pricingRules = rules;
+
+      // Smart Station Routing: suggest idle compatible station if current queue >= 3
+      const allPrinters = allPrintersRes.printers || [];
+      const currentInList = allPrinters.find((x) => x.id === p.id);
+      const curQueue = currentInList?.queueLength ?? p.queueLength ?? 0;
+      const routeBanner = document.getElementById('smart-route-banner');
+      if (routeBanner && curQueue >= 3) {
+        const idle = allPrinters.find((x) =>
+          x.id !== p.id &&
+          x.is_enabled &&
+          x.status === 'online' &&
+          (x.queueLength || 0) === 0 &&
+          (!p.capabilities?.supports_color || x.capabilities?.supports_color)
+        );
+        if (idle) {
+          routeBanner.style.display = 'flex';
+          routeBanner.innerHTML = `
+            <span style="font-size:0.88rem;font-weight:600;">${p.station_code} has ${curQueue} jobs queued · <strong>${idle.name}</strong> is free now.</span>
+            <a href="/print.html?station=${encodeURIComponent(idle.station_code)}&fileId=${encodeURIComponent(fileId)}" class="btn btn-primary" style="min-height:36px;padding:0 14px;font-size:0.82rem;">Switch to ${idle.station_code}</a>
+          `;
+        }
+      }
 
       const disp = getStationDisplay(p);
       const badgeEl = document.getElementById('station-badge');
@@ -225,6 +284,32 @@
                 x.setAttribute('aria-pressed', String(x.dataset.color === state.colorMode));
               });
             }
+          }
+          // Blank-page detector banner
+          const blankBanner = document.getElementById('blank-pages-banner');
+          const blanks = res.blankPages || [];
+          if (blankBanner && blanks.length > 0 && blanks.length < totalPdfPages) {
+            const nonBlank = [];
+            for (let i = 1; i <= totalPdfPages; i++) {
+              if (!blanks.includes(i)) nonBlank.push(i);
+            }
+            const rangeStr = nonBlank.join(',');
+            blankBanner.style.display = 'flex';
+            blankBanner.innerHTML = `
+              <span style="font-size:0.86rem;font-weight:600;">Page(s) ${blanks.join(', ')} look blank. Skip them to save money?</span>
+              <button id="skip-blanks-btn" type="button" class="btn btn-primary" style="min-height:34px;padding:0 14px;font-size:0.8rem;">Skip blanks</button>
+            `;
+            document.getElementById('skip-blanks-btn')?.addEventListener('click', () => {
+              const modeSel = document.getElementById('pages-mode-select');
+              const customWrap = document.getElementById('custom-range-wrap');
+              const customInput = document.getElementById('page-range-input');
+              modeSel.value = 'custom';
+              customWrap.style.display = 'flex';
+              customInput.value = rangeStr;
+              state.pageRange = rangeStr;
+              blankBanner.style.display = 'none';
+              updateSummary();
+            });
           }
           updateSummary();
           renderPage();
@@ -296,6 +381,26 @@
         renderPage();
       }));
 
+      // Rotate, Fit, Clean Scan, Corner Stamp
+      document.getElementById('rotate-page-btn')?.addEventListener('click', () => {
+        state.rotationDeg = (state.rotationDeg + 90) % 360;
+        renderPage();
+      });
+      document.querySelectorAll('#fit-segments button').forEach((b) => b.addEventListener('click', () => {
+        state.fitToPage = b.dataset.fit === 'true';
+        document.querySelectorAll('#fit-segments button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+        renderPage();
+      }));
+      document.querySelectorAll('#clean-segments button').forEach((b) => b.addEventListener('click', () => {
+        state.cleanScan = b.dataset.clean === 'true';
+        document.querySelectorAll('#clean-segments button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+        renderPage();
+      }));
+      document.getElementById('corner-stamp-input')?.addEventListener('input', (e) => {
+        state.cornerStamp = e.target.value;
+        renderPage();
+      });
+
       // Paper sizes
       const paperSel = document.getElementById('paper-select');
       paperSel.innerHTML = cap.supported_paper_sizes.map((s) => `<option value="${s}">${s}</option>`).join('');
@@ -366,6 +471,10 @@
             duplex: state.duplex,
             pagesPerSheet: state.pagesPerSheet,
             orientation: state.orientation,
+            fitToPage: state.fitToPage,
+            rotationDeg: state.rotationDeg,
+            cleanScan: state.cleanScan,
+            cornerStamp: state.cornerStamp,
             colorPagesCount: useAuto ? rangeRes.colorCount : null,
             bwPagesCount: useAuto ? rangeRes.bwCount : null,
             idempotencyKey
@@ -438,7 +547,11 @@
       });
       if (price) {
         const sumText = `${price.totalPages} ${state.pagesPerSheet > 1 ? 'sheets' : 'pages'} · ${formatPaise(price.totalAmountPaise)}`;
-        const rateText = effectiveMode === 'auto' ? 'Smart split' : `${formatPaise(price.unitPricePaise)}/pg`;
+        const rateText = price.bulkDiscountPaise > 0
+          ? `10% bulk off (-${formatPaise(price.bulkDiscountPaise)})`
+          : effectiveMode === 'auto'
+            ? 'Smart split'
+            : `${formatPaise(price.unitPricePaise)}/pg`;
         document.getElementById('summary-line').textContent = sumText;
         document.getElementById('unit-rate-label').textContent = rateText;
         const dSum = document.getElementById('desktop-summary-line');
@@ -487,12 +600,21 @@
         const row = Math.floor(i / cols);
         const x = pad + col * (cellW + gap);
         const y = pad + row * (cellH + gap);
-        const fit = Math.min(cellW / offscreen.width, cellH / offscreen.height);
+        const rot = state.rotationDeg || 0;
+        const rad = (rot * Math.PI) / 180;
+        const rotW = (rot === 90 || rot === 270) ? offscreen.height : offscreen.width;
+        const rotH = (rot === 90 || rot === 270) ? offscreen.width : offscreen.height;
+        const fit = state.fitToPage ? Math.min(cellW / rotW, cellH / rotH) : Math.min(cellW / rotW, cellH / rotH) * 1.06;
         const dw = offscreen.width * fit;
         const dh = offscreen.height * fit;
-        const dx = x + (cellW - dw) / 2;
-        const dy = y + (cellH - dh) / 2;
-        ctx.drawImage(offscreen, dx, dy, dw, dh);
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(x, y, cellW, cellH);
+        ctx.clip();
+        ctx.translate(x + cellW / 2, y + cellH / 2);
+        ctx.rotate(rad);
+        ctx.drawImage(offscreen, -dw / 2, -dh / 2, dw, dh);
+        ctx.restore();
         if (nUp > 1) {
           ctx.strokeStyle = '#E5E7EB';
           ctx.lineWidth = 1;
@@ -500,19 +622,30 @@
         }
       }
 
+      if (state.cornerStamp && state.cornerStamp.trim()) {
+        ctx.fillStyle = 'rgba(20, 20, 20, 0.55)';
+        ctx.font = 'bold 10px sans-serif';
+        ctx.textAlign = 'right';
+        ctx.fillText(state.cornerStamp.trim().slice(0, 40), sheetW - 14, sheetH - 10);
+      }
+
       if (myToken !== renderToken) return;
       canvas.width = sheetW;
       canvas.height = sheetH;
       canvas.getContext('2d').drawImage(bufCanvas, 0, 0);
 
-      // Live B&W vs Colour preview filter
+      // Live B&W vs Colour + Clean Scan preview filter
       const curPageColor = pageColors ? pageColors[startPage - 1] : null;
       const showGray = state.colorMode === 'bw' || (state.colorMode === 'auto' && curPageColor === 'bw');
-      canvas.style.filter = showGray ? 'grayscale(100%) contrast(1.04)' : 'none';
+      const filters = [];
+      if (showGray) filters.push('grayscale(100%) contrast(1.04)');
+      if (state.cleanScan) filters.push('brightness(1.12) contrast(1.18)');
+      canvas.style.filter = filters.length ? filters.join(' ') : 'none';
 
       const orientLabel = isLandscape ? 'Landscape' : 'Portrait';
       const nUpLabel = nUp > 1 ? ` · ${nUp}-up` : '';
-      document.getElementById('page-indicator').textContent = `${nUp > 1 ? 'Sheet ' : ''}${currentPage} of ${totalSheets} · ${orientLabel}${nUpLabel}`;
+      const rotLabel = state.rotationDeg ? ` · ${state.rotationDeg}°` : '';
+      document.getElementById('page-indicator').textContent = `${nUp > 1 ? 'Sheet ' : ''}${currentPage} of ${totalSheets} · ${orientLabel}${nUpLabel}${rotLabel}`;
       document.getElementById('prev-page-btn').disabled = currentPage <= 1;
       document.getElementById('next-page-btn').disabled = currentPage >= totalSheets;
     }
