@@ -12,9 +12,10 @@
   <link rel="stylesheet" href="/css/components.css" />
   <link rel="stylesheet" href="/css/animations.css" />
   <link rel="stylesheet" href="/css/responsive.css" />
+  <link rel="stylesheet" href="/css/desktop.css" />
 </head>
 <body>
-  <main class="mobile-shell page-enter stack-lg">
+  <main class="mobile-shell has-desktop-landing page-enter stack-lg">
     <!-- Greeting Header -->
     <header class="app-header" style="align-items:flex-start;">
       <div class="stack-sm" style="gap:4px;">
@@ -80,6 +81,142 @@
   </main>
 
   <nav id="mobile-bottom-nav"></nav>
+
+  <!-- Desktop Landing Page (>= 1024px) -->
+  <div class="desktop-landing page-enter">
+    <header class="desktop-topnav">
+      <a href="/" class="brand-wordmark">printora<span class="brand-wordmark-dot">.</span></a>
+      <nav class="desktop-topnav-links" aria-label="Primary Desktop Navigation">
+        <a href="#how-it-works" class="desktop-nav-link">How it works</a>
+        <a href="#stations" class="desktop-nav-link">Stations</a>
+        <a href="#features" class="desktop-nav-link">Features</a>
+      </nav>
+      <div class="desktop-topnav-actions">
+        <a id="desktop-login-link" href="/login.html" class="btn btn-secondary">Log in</a>
+        <a href="/upload.html" class="btn btn-primary">Print now</a>
+      </div>
+    </header>
+
+    <section class="desktop-hero">
+      <div class="stack-lg">
+        <span style="display:inline-flex;align-items:center;gap:8px;width:fit-content;padding:6px 14px;border-radius:var(--radius-pill);background:var(--surface-dark);color:var(--primary);font-size:0.84rem;font-weight:700;border:1px solid var(--border-dark);">
+          Self-Service Campus Printing
+        </span>
+        <h1 class="desktop-hero-title">Skip the line. Print from your phone.</h1>
+        <p class="desktop-hero-sub">
+          Upload your PDF, pick pages and colour, pay via QR, and collect your document at the nearest station in seconds.
+        </p>
+        <div class="row-wrap" style="gap:12px;">
+          <a href="/upload.html" class="btn btn-primary" style="min-height:50px;padding:0 28px;font-size:1rem;">Print now</a>
+          <a href="#how-it-works" class="btn btn-secondary" style="min-height:50px;padding:0 24px;">How it works</a>
+        </div>
+      </div>
+
+      <div class="desktop-hero-visual">
+        <!-- Original Printer & Phone Illustration -->
+        <svg width="210" height="175" viewBox="0 0 210 175" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" style="margin:0 auto;">
+          <!-- Printer -->
+          <rect x="24" y="18" width="96" height="30" rx="8" fill="#FFF0E6" stroke="#141414" stroke-width="2.5"/>
+          <rect x="8" y="42" width="128" height="58" rx="16" fill="#FFFFFF" stroke="#141414" stroke-width="2.5"/>
+          <circle cx="114" cy="60" r="5" fill="#F26B0F"/>
+          <rect x="28" y="76" width="88" height="60" rx="8" fill="#FFFFFF" stroke="#141414" stroke-width="2.5"/>
+          <line x1="42" y1="92" x2="102" y2="92" stroke="#141414" stroke-width="3" stroke-linecap="round"/>
+          <line x1="42" y1="104" x2="90" y2="104" stroke="#F26B0F" stroke-width="3" stroke-linecap="round"/>
+          <line x1="42" y1="116" x2="78" y2="116" stroke="#6B6B73" stroke-width="3" stroke-linecap="round"/>
+          <!-- Phone beside printer -->
+          <rect x="142" y="54" width="58" height="106" rx="14" fill="#FFF0E6" stroke="#141414" stroke-width="2.5"/>
+          <rect x="150" y="68" width="42" height="72" rx="8" fill="#FFFFFF" stroke="#EEE8E4" stroke-width="1.5"/>
+          <rect x="156" y="78" width="30" height="22" rx="4" fill="#FFE3D1"/>
+          <rect x="156" y="108" width="30" height="10" rx="5" fill="#F26B0F"/>
+          <circle cx="171" cy="150" r="3" fill="#141414"/>
+        </svg>
+
+        <!-- Live Station QR Card -->
+        <div class="desktop-qr-card">
+          <div id="desktop-station-qr" style="background:#FFFFFF;padding:8px;border-radius:12px;display:grid;place-items:center;"></div>
+          <div id="desktop-qr-station-name" style="font-weight:700;font-size:0.86rem;color:var(--text);">Station LIB-01</div>
+          <span style="font-size:0.75rem;color:var(--text-secondary);">Scan to print here</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4 Steps -->
+    <section id="how-it-works" class="desktop-section stack-md">
+      <div>
+        <h2 class="desktop-section-title">How it works</h2>
+        <p style="color:var(--text-secondary);">Four quick steps from your phone or laptop to paper in hand.</p>
+      </div>
+      <div class="desktop-grid-4">
+        <div class="card stack-sm">
+          <span class="desktop-step-num">1</span>
+          <strong style="font-size:1.05rem;">Scan</strong>
+          <p style="font-size:0.9rem;color:var(--text-secondary);">Scan the station QR code or pick an online printer below.</p>
+        </div>
+        <div class="card stack-sm">
+          <span class="desktop-step-num">2</span>
+          <strong style="font-size:1.05rem;">Upload</strong>
+          <p style="font-size:0.9rem;color:var(--text-secondary);">Drop your PDF, preview pages, and pick copies, colour, and sides.</p>
+        </div>
+        <div class="card stack-sm">
+          <span class="desktop-step-num">3</span>
+          <strong style="font-size:1.05rem;">Pay</strong>
+          <p style="font-size:0.9rem;color:var(--text-secondary);">Complete instant checkout on your phone or via dynamic QR.</p>
+        </div>
+        <div class="card stack-sm">
+          <span class="desktop-step-num">4</span>
+          <strong style="font-size:1.05rem;">Collect</strong>
+          <p style="font-size:0.9rem;color:var(--text-secondary);">Watch live print progress and pick up your pages at the kiosk.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Live Station Status -->
+    <section id="stations" class="desktop-section stack-md">
+      <div class="row-between">
+        <div>
+          <h2 class="desktop-section-title">Live station status</h2>
+          <p style="color:var(--text-secondary);">Real-time printer availability and queue depth across campus.</p>
+        </div>
+        <button id="desktop-refresh-stations" type="button" class="btn btn-secondary">Refresh</button>
+      </div>
+      <div id="desktop-stations-grid" class="desktop-grid-3"></div>
+    </section>
+
+    <!-- Features -->
+    <section id="features" class="desktop-section stack-md">
+      <div>
+        <h2 class="desktop-section-title">Built for speed and privacy</h2>
+        <p style="color:var(--text-secondary);">No pen drives, no waiting at a desk, and automatic file cleanup.</p>
+      </div>
+      <div class="desktop-grid-3">
+        <div class="card stack-sm">
+          <strong style="font-size:1.05rem;">Guest-first printing</strong>
+          <p style="font-size:0.9rem;color:var(--text-secondary);">Start printing immediately without mandatory sign-up or OTPs.</p>
+        </div>
+        <div class="card stack-sm">
+          <strong style="font-size:1.05rem;">Automatic PDF deletion</strong>
+          <p style="font-size:0.9rem;color:var(--text-secondary);">Uploaded documents are stored temporarily and deleted right after printing.</p>
+        </div>
+        <div class="card stack-sm">
+          <strong style="font-size:1.05rem;">Transparent pricing</strong>
+          <p style="font-size:0.9rem;color:var(--text-secondary);">Exact per-page pricing calculated before you pay, with downloadable receipts.</p>
+        </div>
+      </div>
+    </section>
+
+    <footer class="desktop-footer">
+      <div>
+        <span class="brand-wordmark" style="font-size:1.15rem;">printora<span class="brand-wordmark-dot">.</span></span>
+        <span style="margin-left:10px;">Printing, Simplified.</span>
+      </div>
+      <div class="row-wrap" style="gap:18px;">
+        <a href="/upload.html" class="desktop-nav-link">Print now</a>
+        <a href="/history.html" class="desktop-nav-link">My Jobs</a>
+        <a href="/login.html" class="desktop-nav-link">Log in</a>
+        <a href="/register.html" class="desktop-nav-link">Create account</a>
+      </div>
+    </footer>
+  </div>
 
   <script type="module">
     import { mountThemeToggleButton } from '/js/theme.js';
