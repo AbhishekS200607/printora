@@ -60,8 +60,11 @@ export async function paymentsRoutes(fastify) {
     };
   });
 
-  // Development & Testing Simulator Endpoint (disabled when ALLOW_MOCK_PAYMENTS=false)
+  // Development & Testing Simulator Endpoint (opt-in, always disabled in production)
   fastify.post('/api/payments/sessions/:paymentSessionId/simulate', async (request) => {
+    if (env.nodeEnv === 'production' || !env.allowMockPayments) {
+      throw Errors.forbidden('Simulated payments are disabled in this environment.');
+    }
     const actor = await requireActor(request);
     const payment = await repo.getPaymentBySessionId(request.params.paymentSessionId);
     if (!payment) throw Errors.notFound('Payment session');
@@ -107,7 +110,7 @@ export async function paymentsRoutes(fastify) {
 
   // Cross-device Demo Checkout: simulate payment outcome by paymentSessionId
   fastify.post('/api/payments/checkout/:paymentSessionId/simulate', async (request) => {
-    if (!env.allowMockPayments) {
+    if (env.nodeEnv === 'production' || !env.allowMockPayments) {
       throw Errors.forbidden('Simulated payments are disabled.');
     }
     const payment = await repo.getPaymentBySessionId(request.params.paymentSessionId);

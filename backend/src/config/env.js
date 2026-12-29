@@ -27,7 +27,7 @@ export const env = {
   tempFileTtlMinutes: Number(process.env.TEMP_FILE_TTL_MINUTES || 30),
 
   paymentProvider: process.env.PAYMENT_PROVIDER || 'mock',
-  allowMockPayments: process.env.ALLOW_MOCK_PAYMENTS !== 'false',
+  allowMockPayments: process.env.NODE_ENV !== 'production' && (process.env.ALLOW_MOCK_PAYMENTS === 'true' || Boolean(process.env.NODE_TEST_CONTEXT)),
   allowLiveMerchant: process.env.ALLOW_LIVE_MERCHANT === 'true',
   paymentSessionTtlMinutes: Number(process.env.PAYMENT_SESSION_TTL_MINUTES || 10),
 

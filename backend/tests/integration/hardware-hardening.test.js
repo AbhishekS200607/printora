@@ -205,3 +205,35 @@ test('Fix 5: Long-running job renews lease, prevents double-claim, and Pi reboot
 
   await app.close();
 });
+
+test('Fix 6: Mock simulate endpoints are blocked in production and when opt-in is false', async () => {
+  const { buildApp } = await import('../../src/app.js');
+  const { env } = await import('../../src/config/env.js');
+  resetLocalStore();
+  const app = await buildApp();
+
+  const prevEnv = env.nodeEnv;
+  const prevAllow = env.allowMockPayments;
+  try {
+    env.nodeEnv = 'production';
+    env.allowMockPayments = false;
+
+    const r1 = await app.inject({
+      method: 'POST',
+      url: '/api/payments/checkout/ps_any/simulate',
+      payload: { outcome: 'SUCCEEDED' }
+    });
+    assert.equal(r1.statusCode, 403);
+
+    const r2 = await app.inject({
+      method: 'POST',
+      url: '/api/payments/sessions/ps_any/simulate',
+      payload: { outcome: 'SUCCEEDED' }
+    });
+    assert.equal(r2.statusCode, 403);
+  } finally {
+    env.nodeEnv = prevEnv;
+    env.allowMockPayments = prevAllow;
+    await app.close();
+  }
+});
