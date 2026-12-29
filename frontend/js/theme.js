@@ -25,3 +25,4 @@ export function mountThemeToggleButton(btn) {
   syncLabel(initTheme());
   btn.addEventListener('click', () => syncLabel(toggleTheme()));
 }
+

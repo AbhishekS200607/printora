@@ -45,7 +45,6 @@
   --transition-fast: 220ms cubic-bezier(0.22, 1, 0.36, 1);
   --transition-med: 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
-
 [data-theme="dark"] {
   --bg: #0D1411;
   --bg-gradient: radial-gradient(circle at 15% 10%, rgba(23, 128, 90, 0.24) 0%, transparent 48%),

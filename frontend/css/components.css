@@ -128,9 +128,9 @@
 
 /* Upload Dropzone (Reference Screen 1) */
 .upload-box {
-  border: 1.5px dashed #9ECBB5;
+  border: 1.5px dashed var(--mint-border);
   border-radius: var(--radius-lg);
-  background: #F4FAF7;
+  background: var(--mint-soft);
   padding: 28px 20px;
   text-align: center;
   display: flex;
