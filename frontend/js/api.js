@@ -55,7 +55,16 @@ export async function apiFetch(path, options = {}) {
 }
 
 export function clearSessionCache() {
-  try { sessionStorage.removeItem('sp_session_v1'); } catch {}
+  try {
+    sessionStorage.removeItem('sp_session_v1');
+    sessionStorage.removeItem('sp_last_file');
+    for (let i = sessionStorage.length - 1; i >= 0; i--) {
+      const k = sessionStorage.key(i);
+      if (k && k.startsWith('sp_home_cache:')) sessionStorage.removeItem(k);
+    }
+    localStorage.removeItem('sp_last_file');
+    localStorage.removeItem('sp_draft_job');
+  } catch {}
 }
 
 export async function ensureGuestOrUserSession() {

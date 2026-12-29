@@ -1,4 +1,5 @@
 import { apiFetch, clearSessionCache } from './api.js';
+import { clearAllLocalPdfs } from './storage.js';
 
 export async function getCurrentSession() {
   return apiFetch('/auth/me');
@@ -6,6 +7,7 @@ export async function getCurrentSession() {
 
 export async function login(email, password) {
   clearSessionCache();
+  await clearAllLocalPdfs().catch(() => {});
   return apiFetch('/auth/login', {
     method: 'POST',
     body: { email, password }
@@ -14,6 +16,7 @@ export async function login(email, password) {
 
 export async function register(email, password, fullName) {
   clearSessionCache();
+  await clearAllLocalPdfs().catch(() => {});
   return apiFetch('/auth/register', {
     method: 'POST',
     body: { email, password, fullName }
@@ -22,6 +25,7 @@ export async function register(email, password, fullName) {
 
 export async function logout() {
   clearSessionCache();
+  await clearAllLocalPdfs().catch(() => {});
   return apiFetch('/auth/logout', { method: 'POST' });
 }
 

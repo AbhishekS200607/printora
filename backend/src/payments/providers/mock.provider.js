@@ -1,5 +1,6 @@
+import crypto from 'node:crypto';
 import { PaymentProvider } from './provider.interface.js';
-import { randomToken, sha256, safeEqual } from '../../utils/crypto.js';
+import { randomToken, safeEqual } from '../../utils/crypto.js';
 import { env } from '../../config/env.js';
 
 export class MockPaymentProvider extends PaymentProvider {
@@ -23,8 +24,8 @@ export class MockPaymentProvider extends PaymentProvider {
 
   async verifyWebhookSignature(headers, rawBody) {
     const sig = headers['x-mock-signature'];
-    if (!sig) return false;
-    const expected = sha256(`${env.csrfSecret}:${JSON.stringify(rawBody)}`);
+    if (!sig || typeof rawBody !== 'string') return false;
+    const expected = crypto.createHmac('sha256', env.csrfSecret).update(rawBody, 'utf8').digest('hex');
     return safeEqual(sig, expected);
   }
 

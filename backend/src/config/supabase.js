@@ -1,6 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { env } from './env.js';
-import { sha256 } from '../utils/crypto.js';
+import { sha256, hashPassword } from '../utils/crypto.js';
 
 let supabaseAdmin = null;
 let supabasePublic = null;
@@ -40,7 +40,7 @@ function createInitialLocalStore() {
       [adminId, {
         id: adminId,
         email: 'admin@smartprint.local',
-        password_hash: sha256('Admin@12345'),
+        password_hash: hashPassword('Admin@12345'),
         full_name: 'Printora Administrator',
         role: 'admin',
         default_color_mode: 'bw',
@@ -53,7 +53,7 @@ function createInitialLocalStore() {
       [userId, {
         id: userId,
         email: 'student@smartprint.local',
-        password_hash: sha256('Student@12345'),
+        password_hash: hashPassword('Student@12345'),
         full_name: 'Demo Student',
         role: 'user',
         default_color_mode: 'bw',

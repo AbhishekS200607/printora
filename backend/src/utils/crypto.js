@@ -4,6 +4,24 @@ export function sha256(value) {
   return crypto.createHash('sha256').update(String(value)).digest('hex');
 }
 
+export function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(String(password), salt, 64).toString('hex');
+  return `scrypt:${salt}:${derived}`;
+}
+
+export function verifyPassword(password, storedHash) {
+  if (!storedHash || typeof storedHash !== 'string') return false;
+  const parts = storedHash.split(':');
+  if (parts.length !== 3 || parts[0] !== 'scrypt') return false;
+  const [, salt, hexHash] = parts;
+  if (!salt || !hexHash) return false;
+  const expected = Buffer.from(hexHash, 'hex');
+  const derived = crypto.scryptSync(String(password), salt, 64);
+  if (expected.length !== derived.length) return false;
+  return crypto.timingSafeEqual(expected, derived);
+}
+
 export function randomToken(bytes = 32) {
   return crypto.randomBytes(bytes).toString('hex');
 }

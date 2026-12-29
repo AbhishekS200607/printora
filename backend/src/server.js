@@ -26,18 +26,39 @@ async function start() {
     logger: env.nodeEnv !== 'test' ? { level: 'info' } : false
   });
 
-  // Start background workers
-  const simulatorInterval = setInterval(() => {
-    runPrinterHealthPass().catch((err) => app.log.error(err, 'Printer health pass failed'));
-  }, 700);
+  // Start background workers with overlap guards
+  let healthBusy = false;
+  const simulatorInterval = setInterval(async () => {
+    if (healthBusy) return;
+    healthBusy = true;
+    try {
+      await runPrinterHealthPass();
+    } catch (err) {
+      app.log.error(err, 'Printer health pass failed');
+    } finally {
+      healthBusy = false;
+    }
+  }, 1500);
 
-  const cleanupInterval = setInterval(() => {
-    runCleanupPass().catch((err) => app.log.error(err, 'Cleanup pass failed'));
-    runExpiryPass().catch((err) => app.log.error(err, 'Expiry pass failed'));
+  let maintenanceBusy = false;
+  const cleanupInterval = setInterval(async () => {
+    if (maintenanceBusy) return;
+    maintenanceBusy = true;
+    try {
+      await Promise.all([
+        runCleanupPass().catch((err) => app.log.error(err, 'Cleanup pass failed')),
+        runExpiryPass().catch((err) => app.log.error(err, 'Expiry pass failed'))
+      ]);
+    } finally {
+      maintenanceBusy = false;
+    }
   }, 15000);
 
   // Automatic Gmail polling in isolated Demo Mode when a pending simulated session exists
+  let gmailBusy = false;
   const gmailPollInterval = setInterval(async () => {
+    if (gmailBusy) return;
+    gmailBusy = true;
     try {
       const upiCfg = await paymentReconciliationService.getUpiCheckoutConfig();
       if (upiCfg.environment !== 'test') return;
@@ -49,6 +70,8 @@ async function start() {
       await gmailObserverService.pollTestMailbox((evt) => paymentService.processPaymentEvent(evt));
     } catch (err) {
       app.log.warn({ err: err.message }, 'Background Gmail demo poll skipped');
+    } finally {
+      gmailBusy = false;
     }
   }, 8000);
 

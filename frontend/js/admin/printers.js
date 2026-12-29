@@ -3,6 +3,7 @@ import { escapeHtml } from '../auth.js';
 import { statusBadgeClass } from '../config.js';
 import { notify } from '../notifications.js';
 import { subscribeRealtime } from '../realtime.js';
+import { renderQrSvg } from '../components/qr.js';
 import { requireAdminPage } from './dashboard.js';
 
 export async function initAdminPrinters() {
@@ -15,7 +16,6 @@ export async function initAdminPrinters() {
     const { printers } = await apiFetch('/admin/printers');
     listEl.innerHTML = printers.map((p) => {
       const stationUrl = `${window.location.origin}/?station=${encodeURIComponent(p.station_code)}`;
-      const qrImgUrl = `https://api.qrserver.com/v1/create-qr-code/?size=120x120&data=${encodeURIComponent(stationUrl)}`;
       return `
         <article class="card stack-md">
           <div class="row-between" style="flex-wrap:wrap;">
@@ -26,7 +26,9 @@ export async function initAdminPrinters() {
             <span class="badge ${statusBadgeClass(p.status)}">${escapeHtml(p.status.toUpperCase())}</span>
           </div>
           <div class="row-wrap" style="align-items:center;">
-            <img src="${qrImgUrl}" alt="QR for ${escapeHtml(p.station_code)}" width="84" height="84" style="border:1px solid var(--border);border-radius:8px;" />
+            <div aria-label="QR for ${escapeHtml(p.station_code)}" style="width:84px;height:84px;padding:4px;background:#FFFFFF;border:1px solid var(--border);border-radius:8px;display:grid;place-items:center;flex-shrink:0;">
+              ${renderQrSvg(stationUrl, { sizePx: 74 })}
+            </div>
             <div class="stack-sm" style="flex:1;">
               <div style="font-size:0.8rem;color:var(--text-secondary);">QR Target: <code>${escapeHtml(stationUrl)}</code></div>
               <div class="row-wrap">

@@ -1,9 +1,11 @@
+import { Readable } from 'node:stream';
 import { env } from '../config/env.js';
 import { repo } from '../repositories/store.repository.js';
 import { paymentService } from '../payments/payment.service.js';
 import { paymentReconciliationService } from '../payments/reconciliation.service.js';
 import { MockPaymentProvider } from '../payments/providers/mock.provider.js';
-import { requireActor, assertJobOwnership } from '../middleware/auth.js';
+import { UpiAuthorizedProvider } from '../payments/providers/upi-authorized.provider.js';
+import { requireActor, requireAdmin, assertJobOwnership } from '../middleware/auth.js';
 import { createRateLimiter } from '../middleware/rate-limit.js';
 import { Errors } from '../utils/errors.js';
 import { gmailObserverService } from '../payments/gmail-observer.service.js';
@@ -98,7 +100,6 @@ export async function paymentsRoutes(fastify) {
       checkout: {
         paymentSessionId: payment.payment_session_id,
         orderCode: job.order_code,
-        documentName: job.document_name,
         amountPaise: payment.amount_paise,
         currency: payment.currency,
         status: payment.status,
@@ -110,7 +111,9 @@ export async function paymentsRoutes(fastify) {
   });
 
   // Cross-device Demo Checkout: simulate payment outcome by paymentSessionId
-  fastify.post('/api/payments/checkout/:paymentSessionId/simulate', async (request) => {
+  fastify.post('/api/payments/checkout/:paymentSessionId/simulate', {
+    preHandler: [paymentLimiter]
+  }, async (request) => {
     if (env.nodeEnv === 'production' || !env.allowMockPayments) {
       throw Errors.forbidden('Simulated payments are disabled.');
     }
@@ -130,9 +133,28 @@ export async function paymentsRoutes(fastify) {
   });
 
   // Signed Webhook Endpoint (for provider callbacks)
-  fastify.post('/api/payments/webhook', async (request) => {
-    const provider = new MockPaymentProvider();
-    const valid = await provider.verifyWebhookSignature(request.headers, request.body);
+  fastify.post('/api/payments/webhook', {
+    preParsing: async (request, _reply, payload) => {
+      const chunks = [];
+      for await (const chunk of payload) {
+        chunks.push(chunk);
+      }
+      const rawBuffer = Buffer.concat(chunks);
+      request.rawBody = rawBuffer.toString('utf8');
+      return Readable.from(rawBuffer);
+    }
+  }, async (request) => {
+    const upiConfig = await paymentReconciliationService.getUpiCheckoutConfig();
+    let provider = null;
+    if (upiConfig.environment === 'live' && upiConfig.bankApprovedMerchant && env.allowLiveMerchant) {
+      provider = new UpiAuthorizedProvider(upiConfig);
+    } else if (env.nodeEnv !== 'production' && env.allowMockPayments) {
+      provider = new MockPaymentProvider();
+    } else {
+      throw Errors.forbidden('Payment webhooks are disabled.');
+    }
+
+    const valid = await provider.verifyWebhookSignature(request.headers, request.rawBody ?? JSON.stringify(request.body || {}));
     if (!valid) {
       throw Errors.unauthorized('Invalid payment webhook signature.');
     }
@@ -150,9 +172,13 @@ export async function paymentsRoutes(fastify) {
 
   // Official Google OAuth 2.0 callback for dedicated test Gmail mailbox
   fastify.get('/api/admin/gmail/callback', async (request, reply) => {
+    if (request.query?.error) {
+      return reply.redirect('/admin/payments.html?gmail=denied');
+    }
+    const actor = await requireAdmin(request);
     const { code, state } = request.query || {};
     const adminId = gmailObserverService.verifyOAuthState(String(state || ''));
-    if (!adminId || !code) {
+    if (!adminId || adminId !== actor.userId || !code) {
       throw Errors.unauthorized('Invalid or expired Gmail OAuth state.');
     }
     await gmailObserverService.exchangeCodeAndConnect(String(code));

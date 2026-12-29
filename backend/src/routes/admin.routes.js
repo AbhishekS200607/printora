@@ -79,11 +79,16 @@ export async function adminRoutes(fastify) {
   fastify.get('/api/admin/jobs/export.csv', async (request, reply) => {
     const jobs = await repo.listPrintJobs({ limit: 1000 });
     const header = 'order_code,status,document_name,pages,copies,color_mode,paper_size,duplex,total_paise,created_at\n';
+    const sanitizeCsvCell = (val) => {
+      const str = String(val ?? '');
+      const safe = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+      return `"${safe.replace(/"/g, '""')}"`;
+    };
     const rows = jobs.map((j) =>
       [
         j.order_code,
         j.status,
-        `"${String(j.document_name).replace(/"/g, '""')}"`,
+        sanitizeCsvCell(j.document_name),
         j.selected_pages_count,
         j.copies,
         j.color_mode,
@@ -230,8 +235,7 @@ export async function adminRoutes(fastify) {
   // Resolve REVIEW_REQUIRED / AMOUNT_MISMATCH payment (e.g. mark refunded/resolved)
   fastify.post('/api/admin/payments/:paymentId/resolve', async (request) => {
     const actor = await requireAdmin(request);
-    const payments = await repo.listPayments(500);
-    const payment = payments.find((p) => p.id === request.params.paymentId);
+    const payment = await repo.getPaymentById(request.params.paymentId);
     if (!payment) throw Errors.notFound('Payment');
     if (!['REVIEW_REQUIRED', 'AMOUNT_MISMATCH'].includes(payment.status)) {
       throw Errors.conflict(`Payment in status ${payment.status} does not require review resolution.`);
@@ -422,6 +426,15 @@ export async function adminRoutes(fastify) {
     const actor = await requireAdmin(request);
     const { enabled, message = '' } = request.body || {};
     const setting = await repo.setSetting('maintenance_mode', { enabled: Boolean(enabled), message }, actor.userId);
+    await repo.addAuditLog({
+      actor_type: 'admin',
+      actor_id: actor.userId,
+      action: 'settings.maintenance_update',
+      resource_type: 'system_settings',
+      resource_id: 'maintenance_mode',
+      ip_hash: sha256(request.ip || ''),
+      details: { enabled: Boolean(enabled), message }
+    });
     realtimeHub.broadcast('system.maintenance', setting.value, { public: true });
     return { setting };
   });

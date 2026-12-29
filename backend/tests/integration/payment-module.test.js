@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PDFDocument } from 'pdf-lib';
@@ -111,14 +112,24 @@ test('Signed webhook verification, delayed event, expired session, and locked pa
   });
   assert.equal(badHook.statusCode, 401);
 
-  // Valid signed webhook -> 200
+  // Valid signed HMAC-SHA256 webhook -> 200 (and plain sha256 -> 401)
   const body = { paymentSessionId: payment.payment_session_id, eventId: 'evt_valid_1', status: 'SUCCEEDED', amountPaise: 600 };
-  const sig = sha256(`${env.csrfSecret}:${JSON.stringify(body)}`);
+  const rawBody = JSON.stringify(body);
+  const plainSig = sha256(`${env.csrfSecret}:${rawBody}`);
+  const plainHook = await app.inject({
+    method: 'POST',
+    url: '/api/payments/webhook',
+    headers: { 'x-mock-signature': plainSig, 'content-type': 'application/json' },
+    payload: rawBody
+  });
+  assert.equal(plainHook.statusCode, 401);
+
+  const sig = crypto.createHmac('sha256', env.csrfSecret).update(rawBody, 'utf8').digest('hex');
   const goodHook = await app.inject({
     method: 'POST',
     url: '/api/payments/webhook',
-    headers: { 'x-mock-signature': sig },
-    payload: body
+    headers: { 'x-mock-signature': sig, 'content-type': 'application/json' },
+    payload: rawBody
   });
   assert.equal(goodHook.statusCode, 200);
   assert.equal(goodHook.json().payment.status, 'SUCCEEDED');

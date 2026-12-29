@@ -11,11 +11,20 @@ class CupsPrinterAdapter:
         self.poll_interval = poll_interval
 
     def get_status(self) -> dict:
-        result = subprocess.run(
-            ["lpstat", "-p", self.printer_name, "-l"],
-            capture_output=True,
-            text=True,
-        )
+        try:
+            result = subprocess.run(
+                ["lpstat", "-p", self.printer_name, "-l"],
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+        except subprocess.TimeoutExpired:
+            return {
+                "status": "offline",
+                "statusMessage": "CUPS lpstat timed out",
+                "paperLevel": 0,
+                "tonerLevel": 100,
+            }
         out = (result.stdout or "") + "\n" + (result.stderr or "")
         low = out.lower()
 
@@ -60,12 +69,16 @@ class CupsPrinterAdapter:
 
     def get_capabilities(self) -> dict:
         """Discovers real printer capabilities via lpoptions -p <printer> -l."""
-        proc = subprocess.run(
-            ["lpoptions", "-p", self.printer_name, "-l"],
-            capture_output=True,
-            text=True,
-        )
-        out = (proc.stdout or "").lower()
+        try:
+            proc = subprocess.run(
+                ["lpoptions", "-p", self.printer_name, "-l"],
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+            out = (proc.stdout or "").lower()
+        except subprocess.TimeoutExpired:
+            out = ""
         supports_color = ("colormodel" in out and ("rgb" in out or "color" in out or "cmyk" in out))
         supports_duplex = ("duplex" in out and ("duplexnotumble" in out or "two-sided" in out or "duplextumble" in out))
 
@@ -117,6 +130,7 @@ class CupsPrinterAdapter:
                     ["ipptool", "-t", f"ipp://localhost/jobs/{job_num}", "get-job-attributes.test"],
                     capture_output=True,
                     text=True,
+                    timeout=15,
                 )
                 ipp_out = (ipp.stdout or "").lower()
                 if ipp.returncode == 0 and "job-state" in ipp_out:
@@ -133,15 +147,19 @@ class CupsPrinterAdapter:
                             "9": "completed",
                         }
                         return state_map.get(raw_state, raw_state)
-            except FileNotFoundError:
+            except (FileNotFoundError, subprocess.TimeoutExpired):
                 pass
 
         # Fallback: parse lpstat -W all -l -o <printer> for the exact job ID token
-        lp_all = subprocess.run(
-            ["lpstat", "-W", "all", "-l", "-o", self.printer_name],
-            capture_output=True,
-            text=True,
-        )
+        try:
+            lp_all = subprocess.run(
+                ["lpstat", "-W", "all", "-l", "-o", self.printer_name],
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+        except subprocess.TimeoutExpired:
+            return "unknown"
         out = lp_all.stdout or ""
         in_block = False
         block_lines = []
@@ -174,11 +192,17 @@ class CupsPrinterAdapter:
 
     def cancel_job(self, cups_job_id: str) -> None:
         """Cancels an in-flight or pending CUPS job so it cannot print after restart."""
-        subprocess.run(["cancel", cups_job_id], capture_output=True, text=True)
+        try:
+            subprocess.run(["cancel", cups_job_id], capture_output=True, text=True, timeout=15)
+        except subprocess.TimeoutExpired:
+            pass
 
     def print_pdf(self, pdf_path: str, job: dict, on_progress=None, timeout_seconds: int = None, on_job_submitted=None) -> str:
         cmd = self.build_lp_command(pdf_path, job)
-        proc = subprocess.run(cmd, capture_output=True, text=True)
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+        except subprocess.TimeoutExpired as exc:
+            raise RuntimeError(f"CUPS lp submission timed out: {exc}") from exc
         if proc.returncode != 0:
             raise RuntimeError(f"CUPS submission failed: {(proc.stderr or proc.stdout).strip()}")
 

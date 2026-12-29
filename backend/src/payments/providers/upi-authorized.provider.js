@@ -1,6 +1,6 @@
+import crypto from 'node:crypto';
 import { PaymentProvider } from './provider.interface.js';
-import { randomToken, sha256, safeEqual } from '../../utils/crypto.js';
-import { env } from '../../config/env.js';
+import { randomToken, safeEqual } from '../../utils/crypto.js';
 
 /**
  * Authorized Bank-Approved UPI Provider.
@@ -28,10 +28,10 @@ export class UpiAuthorizedProvider extends PaymentProvider {
   }
 
   async verifyWebhookSignature(headers, rawBody) {
-    const sig = headers['x-upi-signature'] || headers['x-mock-signature'];
-    if (!sig) return false;
-    const secret = process.env.PSP_WEBHOOK_SECRET || env.csrfSecret;
-    const expected = sha256(`${secret}:${JSON.stringify(rawBody)}`);
+    const sig = headers['x-upi-signature'];
+    const secret = process.env.PSP_WEBHOOK_SECRET;
+    if (!sig || !secret || typeof rawBody !== 'string') return false;
+    const expected = crypto.createHmac('sha256', secret).update(rawBody, 'utf8').digest('hex');
     return safeEqual(sig, expected);
   }
 }

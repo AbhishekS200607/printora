@@ -1,5 +1,6 @@
 import json
 import os
+import sys
 import tempfile
 import time
 import requests
@@ -130,6 +131,9 @@ def sync_capabilities(adapter):
 
 
 def main():
+    if DRIVER_MODE == "cups" and not AGENT_TOKEN:
+        print("[Printora Agent] ERROR: SMARTPRINT_AGENT_TOKEN must be set when DRIVER_MODE=cups.", file=sys.stderr)
+        sys.exit(1)
     adapter = build_adapter()
     print(f"[Printora Agent] Started for station {STATION_CODE} in {DRIVER_MODE} mode")
     caps_synced = False

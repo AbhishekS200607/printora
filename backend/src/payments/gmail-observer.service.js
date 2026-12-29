@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import crypto, { randomUUID } from 'node:crypto';
 import { env } from '../config/env.js';
 import { getSupabaseAdmin, localStore } from '../config/supabase.js';
 import { repo } from '../repositories/store.repository.js';
@@ -73,7 +73,7 @@ export function parseBankNotificationEmail({ gmailMessageId, sender, subject = '
 export const gmailObserverService = {
   createOAuthState(adminId) {
     const payload = `${adminId}:${Date.now()}`;
-    const sig = sha256(`${env.csrfSecret}:${payload}`).slice(0, 24);
+    const sig = crypto.createHmac('sha256', env.csrfSecret).update(payload).digest('hex').slice(0, 32);
     return Buffer.from(`${payload}:${sig}`).toString('base64url');
   },
 
@@ -82,7 +82,7 @@ export const gmailObserverService = {
       const decoded = Buffer.from(stateToken, 'base64url').toString('utf8');
       const [adminId, ts, sig] = decoded.split(':');
       if (!adminId || !ts || !sig) return null;
-      const expected = sha256(`${env.csrfSecret}:${adminId}:${ts}`).slice(0, 24);
+      const expected = crypto.createHmac('sha256', env.csrfSecret).update(`${adminId}:${ts}`).digest('hex').slice(0, 32);
       if (!safeEqual(sig, expected)) return null;
       if (Date.now() - Number(ts) > 15 * 60 * 1000) return null;
       return adminId;

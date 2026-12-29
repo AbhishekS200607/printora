@@ -1,7 +1,7 @@
 import { env } from '../config/env.js';
 import { getSupabaseAdmin, getSupabasePublic, localStore } from '../config/supabase.js';
 import { repo } from '../repositories/store.repository.js';
-import { randomToken, sha256, safeEqual } from '../utils/crypto.js';
+import { randomToken, sha256, hashPassword, verifyPassword } from '../utils/crypto.js';
 import { Errors } from '../utils/errors.js';
 import { createRateLimiter } from '../middleware/rate-limit.js';
 import {
@@ -100,7 +100,7 @@ export async function authRoutes(fastify) {
 
     const profile = await repo.createLocalProfile({
       email,
-      passwordHash: sha256(password),
+      passwordHash: hashPassword(password),
       fullName: fullName || '',
       role: 'user'
     });
@@ -183,7 +183,7 @@ export async function authRoutes(fastify) {
     }
 
     const profile = await repo.findProfileByEmail(email);
-    if (!profile || !safeEqual(profile.password_hash, sha256(password))) {
+    if (!profile || !verifyPassword(password, profile.password_hash)) {
       await repo.addAuditLog({
         actor_type: 'anonymous',
         action: 'auth.login_failed',
@@ -236,8 +236,12 @@ export async function authRoutes(fastify) {
   // Logout
   fastify.post('/api/auth/logout', async (request, reply) => {
     const userToken = request.cookies?.[USER_COOKIE_NAME];
-    if (userToken && env.localDevMode) {
-      localStore.user_sessions.delete(sha256(userToken));
+    if (userToken) {
+      if (env.localDevMode) {
+        localStore.user_sessions.delete(sha256(userToken));
+      } else {
+        await getSupabaseAdmin().auth.admin.signOut(userToken, 'global').catch(() => {});
+      }
     }
     reply.clearCookie(USER_COOKIE_NAME, { path: '/' });
     return { ok: true };

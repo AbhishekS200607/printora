@@ -37,7 +37,7 @@ export const env = {
   gmail: {
     clientId: process.env.GMAIL_CLIENT_ID || '',
     clientSecret: process.env.GMAIL_CLIENT_SECRET || '',
-    redirectUri: process.env.GMAIL_REDIRECT_URI || 'http://localhost:3001/api/admin/gmail/callback',
+    redirectUri: process.env.GMAIL_REDIRECT_URI || 'http://localhost:3000/api/admin/gmail/callback',
     testQuery: process.env.GMAIL_TEST_QUERY || 'is:unread',
     delayedEmailGraceMinutes: Number(process.env.GMAIL_DELAYED_GRACE_MINUTES || 15)
   },

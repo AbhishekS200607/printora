@@ -5,6 +5,7 @@ import helmet from '@fastify/helmet';
 import compress from '@fastify/compress';
 import multipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -94,8 +95,19 @@ export async function buildApp({ logger = false } = {}) {
   await app.register(adminRoutes);
   await app.register(realtimeRoutes);
 
-  // Same-origin frontend static serving: long-cache only versioned filenames, otherwise revalidate (304)
+  // Same-origin frontend static serving & CSS bundle
   const frontendDir = path.resolve(__dirname, '../../frontend');
+  const cssParts = ['tokens.css', 'reset.css', 'global.css', 'components.css', 'animations.css', 'responsive.css'];
+  try {
+    const bundleContent = cssParts
+      .map((name) => fs.readFileSync(path.join(frontendDir, 'css', name), 'utf8'))
+      .join('\n');
+    const bundlePath = path.join(frontendDir, 'css', 'app.bundle.css');
+    if (!fs.existsSync(bundlePath) || fs.readFileSync(bundlePath, 'utf8') !== bundleContent) {
+      fs.writeFileSync(bundlePath, bundleContent, 'utf8');
+    }
+  } catch {}
+
   await app.register(fastifyStatic, {
     root: frontendDir,
     prefix: '/',
@@ -104,9 +116,14 @@ export async function buildApp({ logger = false } = {}) {
     etag: true,
     lastModified: true,
     setHeaders(res, filePath) {
-      const isVersioned = /\.[a-f0-9]{8,}\.(css|js|svg|png|woff2?)$/i.test(filePath);
+      const normalized = filePath.replace(/\\/g, '/');
+      const isVersioned = /\.[a-f0-9]{8,}\.(css|js|svg|png|webp|woff2?)$/i.test(normalized);
       if (isVersioned) {
         res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      } else if (/\.html$/i.test(normalized)) {
+        res.setHeader('Cache-Control', 'no-cache');
+      } else if (/\/(css|js|assets)\//i.test(normalized)) {
+        res.setHeader('Cache-Control', 'public, max-age=3600, stale-while-revalidate=86400');
       } else {
         res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
       }

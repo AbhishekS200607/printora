@@ -118,10 +118,12 @@ export async function jobsRoutes(fastify) {
     if (!printFile || printFile.status !== 'STORED') {
       throw Errors.notFound('Uploaded PDF file');
     }
-    if (
-      (actor.userId && printFile.user_id !== actor.userId) ||
-      (actor.sessionId && printFile.guest_session_id !== actor.sessionId)
-    ) {
+    const ownsFile = actor.type === 'guest'
+      ? printFile.guest_session_id === actor.sessionId
+      : (actor.type === 'user' || actor.type === 'admin')
+        ? printFile.user_id === actor.userId
+        : false;
+    if (!ownsFile) {
       throw Errors.forbidden('You do not own this uploaded file.');
     }
 

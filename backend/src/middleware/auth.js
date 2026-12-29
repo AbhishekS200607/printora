@@ -89,6 +89,14 @@ export async function requireRegisteredUser(request) {
   return actor;
 }
 
+export async function requireAdmin(request) {
+  const actor = await requireRegisteredUser(request);
+  if (actor.role !== 'admin') {
+    throw Errors.forbidden('Admin privileges required.');
+  }
+  return actor;
+}
+
 /**
  * Verifies that the current actor owns the print job (or is an admin).
  */

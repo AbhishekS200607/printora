@@ -1,4 +1,5 @@
 import { apiFetch, ensureGuestOrUserSession } from './api.js';
+import { getCurrentOwnerKey } from './storage.js';
 import { escapeHtml } from './auth.js';
 import { formatPaise, formatIndianDateTime, statusBadgeClass } from './config.js';
 import { initOfflineBanner, notify } from './notifications.js';
@@ -108,8 +109,53 @@ export async function initHomeDashboard() {
     }
   }
 
+  function applyDashboardData(session, stationRes, jobs) {
+    if (session?.authenticated && session.user) {
+      const firstName = (session.user.fullName || session.user.email || 'User').trim().split(/\s+/)[0];
+      greetingEl.textContent = `${getTimeGreeting()}, ${firstName}`;
+      avatarEl.textContent = firstName.charAt(0).toUpperCase();
+    } else {
+      greetingEl.textContent = 'Hello, Guest';
+      avatarEl.textContent = 'G';
+    }
+
+    printers = stationRes.printers || [];
+    selectedPrinter = stationRes.selected;
+    if (!selectedPrinter) {
+      stationNameEl.textContent = 'No stations available';
+      stationLocEl.textContent = 'Check back shortly';
+      queueCountEl.textContent = 'Queue: 0 jobs';
+      statusPillEl.className = 'status-pill offline';
+      statusTextEl.textContent = 'Offline';
+    } else {
+      renderSelectedPrinter();
+    }
+
+    jobsCountEl.textContent = String(jobs.length);
+    const paidStatuses = new Set(['QUEUED', 'ASSIGNED', 'PRINTING', 'COMPLETED']);
+    const totalPaise = jobs
+      .filter((j) => paidStatuses.has(j.status))
+      .reduce((acc, j) => acc + Number(j.total_amount_paise || 0), 0);
+    totalSpendEl.textContent = formatPaise(totalPaise);
+
+    renderLowerSection(jobs);
+
+    const activeJob = jobs.find((j) => ['PRINTING', 'ASSIGNED', 'QUEUED', 'AWAITING_PAYMENT'].includes(j.status)) || jobs[0];
+    mountBottomNav(navEl, 'home', { latestJobId: activeJob?.id || null });
+  }
+
   async function loadAll() {
     errWrap.style.display = 'none';
+    const initialOwnerKey = getCurrentOwnerKey();
+    if (initialOwnerKey !== 'anon') {
+      try {
+        const cached = JSON.parse(sessionStorage.getItem(`sp_home_cache:${initialOwnerKey}`) || 'null');
+        if (cached && cached.stationRes && Array.isArray(cached.jobs)) {
+          applyDashboardData(cached.session, cached.stationRes, cached.jobs);
+        }
+      } catch {}
+    }
+
     try {
       const [session, stationRes, jobsRes] = await Promise.all([
         ensureGuestOrUserSession(),
@@ -117,39 +163,24 @@ export async function initHomeDashboard() {
         apiFetch('/jobs').catch(() => ({ jobs: [] }))
       ]);
 
-      if (session?.authenticated && session.user) {
-        const firstName = (session.user.fullName || session.user.email || 'User').trim().split(/\s+/)[0];
-        greetingEl.textContent = `${getTimeGreeting()}, ${firstName}`;
-        avatarEl.textContent = firstName.charAt(0).toUpperCase();
-      } else {
-        greetingEl.textContent = 'Hello, Guest';
-        avatarEl.textContent = 'G';
-      }
-
-      printers = stationRes.printers || [];
-      selectedPrinter = stationRes.selected;
-      if (!selectedPrinter) {
-        stationNameEl.textContent = 'No stations available';
-        stationLocEl.textContent = 'Check back shortly';
-        queueCountEl.textContent = 'Queue: 0 jobs';
-        statusPillEl.className = 'status-pill offline';
-        statusTextEl.textContent = 'Offline';
-      } else {
-        renderSelectedPrinter();
-      }
-
       const jobs = jobsRes.jobs || [];
-      jobsCountEl.textContent = String(jobs.length);
-      const paidStatuses = new Set(['QUEUED', 'ASSIGNED', 'PRINTING', 'COMPLETED']);
-      const totalPaise = jobs
-        .filter((j) => paidStatuses.has(j.status))
-        .reduce((acc, j) => acc + Number(j.total_amount_paise || 0), 0);
-      totalSpendEl.textContent = formatPaise(totalPaise);
+      applyDashboardData(session, stationRes, jobs);
 
-      renderLowerSection(jobs);
-
-      const activeJob = jobs.find((j) => ['PRINTING', 'ASSIGNED', 'QUEUED', 'AWAITING_PAYMENT'].includes(j.status)) || jobs[0];
-      mountBottomNav(navEl, 'home', { latestJobId: activeJob?.id || null });
+      const ownerKey = session?.authenticated && session.user?.id
+        ? `user:${session.user.id}`
+        : session?.sessionId
+          ? `guest:${session.sessionId}`
+          : null;
+      if (ownerKey) {
+        try {
+          sessionStorage.setItem(`sp_home_cache:${ownerKey}`, JSON.stringify({
+            session,
+            stationRes,
+            jobs,
+            cachedAt: Date.now()
+          }));
+        } catch {}
+      }
     } catch (err) {
       errWrap.style.display = 'flex';
       errMsgEl.textContent = err.message || 'Could not load station data.';

@@ -24,7 +24,8 @@ async function authenticatePrinterAgent(request) {
 
 export async function printersRoutes(fastify) {
   // Public: list enabled printers with capabilities and queue length (single-query, no N+1)
-  fastify.get('/api/printers', async () => {
+  fastify.get('/api/printers', async (_request, reply) => {
+    reply.header('Cache-Control', 'public, max-age=3, stale-while-revalidate=10');
     const [printers, queueCounts] = await Promise.all([
       repo.listPrinters({ includeDisabled: false }),
       repo.getAllQueueCountsByPrinter()
@@ -45,7 +46,8 @@ export async function printersRoutes(fastify) {
   });
 
   // Public: active pricing rules & system limits (parallel fetch)
-  fastify.get('/api/pricing', async () => {
+  fastify.get('/api/pricing', async (_request, reply) => {
+    reply.header('Cache-Control', 'public, max-age=15, stale-while-revalidate=60');
     const [rules, maxPdfSizeMb, maintenance] = await Promise.all([
       repo.listPricingRules(),
       repo.getSetting('max_pdf_size_mb'),

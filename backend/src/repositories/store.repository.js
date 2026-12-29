@@ -644,6 +644,19 @@ export const repo = {
     return record;
   },
 
+  async getPaymentById(paymentId) {
+    if (!env.localDevMode) {
+      const { data, error } = await getSupabaseAdmin()
+        .from('payments')
+        .select('*')
+        .eq('id', paymentId)
+        .maybeSingle();
+      if (error) throw error;
+      return data;
+    }
+    return localStore.payments.get(paymentId) || null;
+  },
+
   async getPaymentBySessionId(paymentSessionId) {
     if (!env.localDevMode) {
       const { data, error } = await getSupabaseAdmin()
