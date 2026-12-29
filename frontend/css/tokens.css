@@ -23,8 +23,9 @@
   --nav-pill-bg: #FFFFFF;
   --nav-pill-border: #EEE8E4;
   --nav-pill-muted: #6B6B73;
-  --nav-active-bg: #F26B0F;
+  --nav-active-bg: #FFE3D1;
   --nav-active-ink: #141414;
+  --nav-active-icon: #F26B0F;
 
   /* Slider Track */
   --slider-track-bg: #FFF0E6;
