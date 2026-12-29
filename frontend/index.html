@@ -29,14 +29,11 @@
 
     <!-- Black Station Card -->
     <section class="stack-sm">
-      <div class="row-between">
-        <span style="font-size:0.875rem;font-weight:600;color:var(--text-secondary);">Active station</span>
-        <a href="/welcome.html" style="font-size:0.82rem;font-weight:600;color:var(--text-secondary);">Welcome</a>
-      </div>
+      <span style="font-size:0.875rem;font-weight:600;color:var(--text-secondary);">Active station</span>
       <div id="station-card-wrap" class="card-dark stack-md" aria-label="Selected Print Station">
         <div class="row-between">
           <div style="min-width:0;">
-            <div id="station-name" style="font-weight:800;font-size:1.08rem;">Loading station...</div>
+            <div id="station-name" style="font-weight:800;font-size:1.05rem;">Loading station...</div>
             <div id="station-location" style="font-size:0.84rem;color:var(--text-on-dark-muted);margin-top:2px;">Checking availability</div>
           </div>
           <span id="printer-status-pill" class="status-pill online" style="flex-shrink:0;">
@@ -44,10 +41,8 @@
             <span id="printer-status-text">Online</span>
           </span>
         </div>
-        <div class="row-between" style="padding-top:4px;border-top:1px solid var(--border-dark);">
-          <div style="font-size:0.88rem;color:var(--text-on-dark-muted);">
-            Queue: <strong id="station-queue-count" style="color:var(--primary);">—</strong>
-          </div>
+        <div class="row-between" style="padding-top:6px;border-top:1px solid var(--border-dark);">
+          <strong id="station-queue-count" style="font-size:0.88rem;color:var(--primary);">Queue: 0 jobs</strong>
           <button id="switch-station-btn" type="button" class="btn" style="min-height:38px;padding:0 16px;font-size:0.85rem;background:var(--text-on-dark);color:var(--surface-dark);">
             Switch
           </button>
@@ -79,6 +74,9 @@
         <span style="font-size:0.84rem;font-weight:600;color:var(--text-on-dark-muted);">Total spent</span>
       </div>
     </section>
+
+    <!-- Recent Jobs or 3-Step Guide -->
+    <section id="home-lower-section" class="stack-sm"></section>
   </main>
 
   <nav id="mobile-bottom-nav"></nav>

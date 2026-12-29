@@ -5,6 +5,7 @@ import { subscribeRealtime } from './realtime.js';
 import { initOfflineBanner, notify } from './notifications.js';
 import { renderQrSvg } from './components/qr.js';
 import { showModal } from './components/modal.js';
+import { getStationDisplay } from './station.js';
 
 export async function initCheckoutPage() {
   initOfflineBanner();
@@ -65,7 +66,32 @@ export async function initCheckoutPage() {
       currentPayment = created.payment;
     }
 
-    summaryEl.className = 'grouped-list no-mobile-blur';
+    let stationOnline = true;
+    try {
+      const { printer } = await apiFetch(`/printers/${encodeURIComponent(currentJob.printer_id)}`);
+      const disp = getStationDisplay(printer);
+      stationOnline = disp.isOnline;
+      const pillEl = document.getElementById('checkout-station-pill');
+      const pillTextEl = document.getElementById('checkout-station-text');
+      if (pillEl) pillEl.className = `status-pill ${disp.pillClass}`;
+      if (pillTextEl) pillTextEl.textContent = disp.label;
+    } catch {}
+
+    const offlineBanner = document.getElementById('checkout-offline-banner');
+    if (offlineBanner) offlineBanner.style.display = stationOnline ? 'none' : 'block';
+    if (!stationOnline) {
+      sameDeviceBtn.style.pointerEvents = 'none';
+      sameDeviceBtn.style.opacity = '0.5';
+      sameDeviceBtn.setAttribute('aria-disabled', 'true');
+      document.querySelectorAll('[data-sim-outcome]').forEach((b) => { b.disabled = true; });
+    } else {
+      sameDeviceBtn.style.pointerEvents = 'auto';
+      sameDeviceBtn.style.opacity = '1';
+      sameDeviceBtn.removeAttribute('aria-disabled');
+      document.querySelectorAll('[data-sim-outcome]').forEach((b) => { b.disabled = false; });
+    }
+
+    summaryEl.className = 'grouped-list';
     summaryEl.innerHTML = `
       <div class="grouped-row">
         <span style="color:var(--text-secondary);">File</span>
@@ -77,7 +103,7 @@ export async function initCheckoutPage() {
       </div>
       <div class="grouped-row">
         <span style="color:var(--text-secondary);">Print</span>
-        <strong>${currentJob.color_mode === 'color' ? 'Colour' : 'B&W'} · ${currentJob.duplex ? 'Duplex' : 'Single-sided'}</strong>
+        <strong>${currentJob.color_mode === 'color' ? 'Colour' : 'B&W'} · ${currentJob.duplex ? 'Double-sided' : 'Single-sided'}</strong>
       </div>
       <div class="grouped-row" style="font-size:1.15rem;">
         <strong>Total</strong>
@@ -103,7 +129,7 @@ export async function initCheckoutPage() {
         envPillEl.textContent = isLive ? 'Bank-Approved UPI' : 'Demo payment';
       }
       sameDeviceBtn.href = isLive ? upiCfg.upiUri : demoUrl;
-      sameDeviceBtn.textContent = isLive ? 'Pay with UPI App' : 'Open Demo Checkout on this device';
+      sameDeviceBtn.textContent = isLive ? 'Pay with UPI App' : 'Pay now (Demo)';
 
       if (currentPayment.status === 'PENDING') {
         startCountdown(currentPayment.expires_at);

@@ -22,10 +22,14 @@
         <h1 class="large-title" style="font-size:1.35rem;white-space:nowrap;">Print settings</h1>
       </div>
       <div class="row-wrap" style="gap:6px;flex-wrap:nowrap;">
-        <span id="station-badge" class="badge badge-neutral">...</span>
+        <span id="station-badge" class="status-pill online"><span class="status-pill-dot"></span><span id="station-badge-text">...</span></span>
         <button id="theme-toggle-btn" type="button" class="theme-toggle" aria-label="Toggle theme"></button>
       </div>
     </header>
+
+    <div id="print-offline-banner" class="card" style="display:none;border-color:var(--error);color:var(--error);font-weight:600;" role="alert">
+      This station is offline. Switch to an online station before confirming.
+    </div>
 
     <div class="print-layout">
       <!-- Interactive PDF Preview -->
@@ -97,25 +101,26 @@
           </div>
         </div>
 
-        <div class="row-between" style="font-size:1.08rem;padding:4px 4px 0;">
-          <span id="summary-line" style="font-weight:800;">0 pages · ₹0.00</span>
-          <span id="unit-rate-label" style="font-size:0.85rem;color:var(--text-secondary);"></span>
-        </div>
-
-        <div id="slider-confirm-wrap"></div>
       </section>
     </div>
   </main>
 
-  <nav id="mobile-bottom-nav"></nav>
+  <div class="sticky-action-bar">
+    <div class="sticky-action-inner">
+      <div class="row-between" style="font-size:1.05rem;">
+        <span id="summary-line" style="font-weight:800;">0 pages · ₹0.00</span>
+        <span id="unit-rate-label" style="font-size:0.85rem;color:var(--text-secondary);"></span>
+      </div>
+      <div id="slider-confirm-wrap"></div>
+    </div>
+  </div>
 
   <script type="module">
     import { mountThemeToggleButton } from '/js/theme.js';
-    import { mountBottomNav } from '/js/components/bottom-nav.js';
     mountThemeToggleButton(document.getElementById('theme-toggle-btn'));
-    mountBottomNav(document.getElementById('mobile-bottom-nav'), 'home');
     import { apiFetch, ensureGuestOrUserSession } from '/js/api.js';
-    import { formatPaise } from '/js/config.js';
+    import { formatPaise, formatFileSize } from '/js/config.js';
+    import { getStationDisplay } from '/js/station.js';
     import { initOfflineBanner, notify } from '/js/notifications.js';
     import { getLocalPdf } from '/js/storage.js';
     import { openPdfFromArrayBuffer, renderPdfPageToCanvas } from '/js/pdf.js';
@@ -164,14 +169,19 @@
       printer = p;
       pricingRules = rules;
 
-      document.getElementById('station-badge').textContent = `${p.station_code} · ${p.status}`;
+      const disp = getStationDisplay(p);
+      const badgeEl = document.getElementById('station-badge');
+      badgeEl.className = `status-pill ${disp.pillClass}`;
+      document.getElementById('station-badge-text').textContent = `${p.station_code} · ${disp.label}`;
+      if (!disp.isOnline) {
+        document.getElementById('print-offline-banner').style.display = 'block';
+      }
 
       if (localPdf) {
         pdfDoc = await openPdfFromArrayBuffer(localPdf.buffer);
         totalPdfPages = pdfDoc.numPages;
         document.getElementById('file-name-label').textContent = localPdf.name;
-        const sizeMb = (localPdf.size / (1024 * 1024)).toFixed(1);
-        document.getElementById('file-meta-label').textContent = `${totalPdfPages} pages · ${sizeMb} MB`;
+        document.getElementById('file-meta-label').textContent = `${totalPdfPages} pages · ${formatFileSize(localPdf.size)}`;
         await renderPage();
       } else if (storedMeta) {
         document.getElementById('file-name-label').textContent = storedMeta.filename;
@@ -197,7 +207,7 @@
 
       // Sides capsule
       const duplexOpts = [{ val: false, label: 'Single-sided' }];
-      if (cap.supports_duplex) duplexOpts.push({ val: true, label: 'Duplex' });
+      if (cap.supports_duplex) duplexOpts.push({ val: true, label: 'Double-sided' });
       if (!cap.supports_duplex) state.duplex = false;
 
       const duplexGroup = document.getElementById('duplex-segments');
@@ -260,6 +270,10 @@
       mountSliderConfirm(document.getElementById('slider-confirm-wrap'), {
         label: 'Slide to confirm',
         onConfirm: async () => {
+          if (!getStationDisplay(printer).isOnline) {
+            notify('ERROR', 'Station offline', 'This station is offline. Switch to an online station to continue.');
+            throw new Error('Station offline');
+          }
           const rangeRes = countPagesInRange(state.pageRange, totalPdfPages);
           if (!rangeRes.valid) {
             notify('ERROR', 'Invalid page range', rangeRes.error);

@@ -40,7 +40,7 @@
     import { mountBottomNav } from '/js/components/bottom-nav.js';
     import { apiFetch, ensureGuestOrUserSession } from '/js/api.js';
     import { escapeHtml } from '/js/auth.js';
-    import { formatPaise, statusBadgeClass } from '/js/config.js';
+    import { formatPaise, formatIndianDateTime, statusBadgeClass } from '/js/config.js';
     import { renderSkeletonCards } from '/js/components/skeleton.js';
 
     mountThemeToggleButton(document.getElementById('theme-toggle-btn'));
@@ -59,12 +59,7 @@
     let currentFilter = 'all';
 
     function formatJobTime(iso) {
-      if (!iso) return '';
-      const d = new Date(iso);
-      const now = new Date();
-      const timeStr = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-      if (d.toDateString() === now.toDateString()) return `Today · ${timeStr}`;
-      return `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })} · ${timeStr}`;
+      return formatIndianDateTime(iso);
     }
 
     function friendlyStatus(status) {

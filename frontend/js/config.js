@@ -10,6 +10,27 @@ export function formatPaise(paise) {
   return `₹${amount}`;
 }
 
+export function formatFileSize(bytes) {
+  const b = Math.max(0, Number(bytes || 0));
+  if (b < 1024 * 1024) {
+    return `${Math.max(1, Math.round(b / 1024))} KB`;
+  }
+  return `${(b / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export function formatIndianDateTime(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return d.toLocaleString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true
+  });
+}
+
 export function formatDuration(seconds) {
   const sec = Math.max(0, Number(seconds || 0));
   if (sec < 60) return `${sec}s`;

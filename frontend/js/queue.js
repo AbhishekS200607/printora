@@ -1,6 +1,6 @@
 import { apiFetch, ensureGuestOrUserSession } from './api.js';
 import { escapeHtml } from './auth.js';
-import { formatPaise, formatDuration, statusBadgeClass } from './config.js';
+import { formatPaise, formatDuration, formatIndianDateTime, statusBadgeClass } from './config.js';
 import { subscribeRealtime } from './realtime.js';
 import { initOfflineBanner, notify } from './notifications.js';
 import { showModal } from './components/modal.js';
@@ -165,7 +165,7 @@ export async function initStatusPage() {
         </div>
         <div class="row-between" style="font-size:0.85rem;color:var(--text-secondary);">
           <span>${escapeHtml(job.document_name)}</span>
-          <span>${new Date(receipt.issued_at).toLocaleString()}</span>
+          <span>${escapeHtml(formatIndianDateTime(receipt.issued_at))}</span>
         </div>
       `;
     }

@@ -6,6 +6,7 @@ import { saveLocalPdf } from './storage.js';
 import { uploadPdfWithProgress } from './upload.js';
 import { openBottomSheet } from './components/bottom-sheet.js';
 import { renderProgress } from './components/progress.js';
+import { getStationDisplay } from './station.js';
 
 export async function initHomePage() {
   initOfflineBanner();
@@ -58,9 +59,22 @@ export async function initHomePage() {
     stationNameEl.textContent = selectedPrinter.name;
     stationLocEl.textContent = `${selectedPrinter.location} · ${selectedPrinter.station_code}`;
 
-    const st = selectedPrinter.status.toLowerCase();
-    statusPill.className = `status-pill ${st === 'online' ? 'online' : st === 'busy' ? 'busy' : 'offline'}`;
-    statusText.textContent = st.charAt(0).toUpperCase() + st.slice(1);
+    const disp = getStationDisplay(selectedPrinter);
+    statusPill.className = `status-pill ${disp.pillClass}`;
+    statusText.textContent = disp.label;
+
+    const offlineBanner = document.getElementById('upload-offline-banner');
+    if (!disp.isOnline) {
+      if (offlineBanner) offlineBanner.style.display = 'block';
+      if (chooseBtn) chooseBtn.disabled = true;
+      dropzone.style.opacity = '0.55';
+      dropzone.style.pointerEvents = 'none';
+    } else {
+      if (offlineBanner) offlineBanner.style.display = 'none';
+      if (chooseBtn) chooseBtn.disabled = false;
+      dropzone.style.opacity = '1';
+      dropzone.style.pointerEvents = 'auto';
+    }
   }
 
   async function loadData() {
@@ -134,8 +148,8 @@ export async function initHomePage() {
 
   async function handleFileSelection(file) {
     if (!file) return;
-    if (!selectedPrinter) {
-      notify('ERROR', 'No station selected', 'Please choose an available print station.');
+    if (!selectedPrinter || !getStationDisplay(selectedPrinter).isOnline) {
+      notify('ERROR', 'Station offline', 'This station is offline. Switch to an online station to upload.');
       return;
     }
     if (!file.name.toLowerCase().endsWith('.pdf')) {

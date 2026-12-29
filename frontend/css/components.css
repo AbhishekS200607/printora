@@ -52,6 +52,8 @@
 .btn-ghost:hover:not(:disabled) { background: var(--surface-muted); color: var(--text); }
 
 .btn-link {
+  display: inline-flex;
+  align-items: center;
   background: transparent;
   border: none;
   color: var(--primary);
@@ -102,6 +104,7 @@
   border-radius: var(--radius-full);
   font-size: 0.8125rem;
   font-weight: 600;
+  white-space: nowrap;
 }
 .status-pill-dot {
   width: 7px;
@@ -109,7 +112,7 @@
   border-radius: 50%;
   background: currentColor;
 }
-.status-pill.online { background: var(--primary-soft); color: var(--primary); }
+.status-pill.online { background: var(--success-soft); color: var(--success); }
 .status-pill.offline { background: var(--error-soft); color: var(--error); }
 .status-pill.busy { background: var(--warning-soft); color: var(--warning); }
 
@@ -466,10 +469,10 @@
   font-size: 0.8125rem;
   font-weight: 600;
 }
-.badge-success { background: var(--success-soft); color: #166534; }
-.badge-warning { background: var(--warning-soft); color: #92400E; }
-.badge-error { background: var(--error-soft); color: #991B1B; }
-.badge-info { background: var(--info-soft); color: #1E40AF; }
+.badge-success { background: var(--success-soft); color: var(--success); }
+.badge-warning { background: var(--warning-soft); color: var(--warning); }
+.badge-error { background: var(--error-soft); color: var(--error); }
+.badge-info { background: var(--info-soft); color: var(--info); }
 .badge-neutral { background: var(--surface-muted); color: var(--text-secondary); }
 
 /* Toast, Modal, Bottom Sheet, Progress */

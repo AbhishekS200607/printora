@@ -1,10 +1,11 @@
 import { apiFetch, ensureGuestOrUserSession } from './api.js';
 import { escapeHtml } from './auth.js';
-import { formatPaise } from './config.js';
+import { formatPaise, formatIndianDateTime, statusBadgeClass } from './config.js';
 import { initOfflineBanner, notify } from './notifications.js';
 import { subscribeRealtime } from './realtime.js';
 import { openBottomSheet } from './components/bottom-sheet.js';
 import { mountBottomNav } from './components/bottom-nav.js';
+import { fetchSelectedStation, getStationDisplay } from './station.js';
 
 function getTimeGreeting() {
   const hr = new Date().getHours();
@@ -29,13 +30,11 @@ export async function initHomeDashboard() {
   const retryBtn = document.getElementById('retry-home-btn');
   const jobsCountEl = document.getElementById('stat-jobs-count');
   const totalSpendEl = document.getElementById('stat-total-spend');
+  const lowerSectionEl = document.getElementById('home-lower-section');
   const navEl = document.getElementById('mobile-bottom-nav');
 
   let printers = [];
   let selectedPrinter = null;
-
-  const params = new URLSearchParams(window.location.search);
-  const requestedCode = params.get('station') || localStorage.getItem('sp_station_code') || 'LIB-01';
 
   mountBottomNav(navEl, 'home');
 
@@ -47,21 +46,74 @@ export async function initHomeDashboard() {
     stationNameEl.textContent = selectedPrinter.name;
     stationLocEl.textContent = `${selectedPrinter.location} · ${selectedPrinter.station_code}`;
 
-    const qLen = Number(selectedPrinter.queueLength || 0);
-    queueCountEl.textContent = `${qLen} ${qLen === 1 ? 'job' : 'jobs'} in queue`;
+    const disp = getStationDisplay(selectedPrinter);
+    queueCountEl.textContent = disp.queueText;
+    statusPillEl.className = `status-pill ${disp.pillClass}`;
+    statusTextEl.textContent = disp.label;
+  }
 
-    const isOnline = selectedPrinter.status === 'ONLINE';
-    const isBusy = selectedPrinter.status === 'BUSY';
-    statusPillEl.className = `status-pill ${isOnline ? 'online' : (isBusy ? 'busy' : 'offline')}`;
-    statusTextEl.textContent = isOnline ? 'Online' : (isBusy ? 'Busy' : 'Offline');
+  function renderLowerSection(jobs) {
+    if (!lowerSectionEl) return;
+    if (jobs && jobs.length > 0) {
+      const recent = jobs.slice(0, 2);
+      lowerSectionEl.innerHTML = `
+        <div class="row-between">
+          <span style="font-size:0.875rem;font-weight:600;color:var(--text-secondary);">Recent jobs</span>
+          <a href="/history.html" style="font-size:0.84rem;font-weight:700;color:var(--primary);">View all</a>
+        </div>
+        <div class="stack-sm">
+          ${recent.map((j) => {
+            const href = ['VALIDATED', 'AWAITING_PAYMENT'].includes(j.status)
+              ? `/checkout.html?jobId=${encodeURIComponent(j.id)}`
+              : `/status.html?jobId=${encodeURIComponent(j.id)}`;
+            return `
+              <a href="${href}" class="card stack-sm" style="text-decoration:none;padding:14px 16px;gap:6px;">
+                <div class="row-between">
+                  <strong style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:65%;">${escapeHtml(j.document_name)}</strong>
+                  <strong>${formatPaise(j.total_amount_paise)}</strong>
+                </div>
+                <div class="row-between" style="font-size:0.82rem;color:var(--text-secondary);">
+                  <span>${escapeHtml(formatIndianDateTime(j.created_at))}</span>
+                  <span class="badge ${statusBadgeClass(j.status)}">${escapeHtml(j.status)}</span>
+                </div>
+              </a>
+            `;
+          }).join('')}
+        </div>
+      `;
+    } else {
+      lowerSectionEl.innerHTML = `
+        <span style="font-size:0.875rem;font-weight:600;color:var(--text-secondary);">How it works</span>
+        <div class="grouped-list">
+          <div class="grouped-row">
+            <div style="display:flex;align-items:center;gap:12px;">
+              <span style="width:26px;height:26px;border-radius:50%;background:var(--primary);color:var(--primary-ink);display:grid;place-items:center;font-weight:800;font-size:0.82rem;flex-shrink:0;">1</span>
+              <span style="font-weight:600;font-size:0.92rem;">Choose a PDF & print options</span>
+            </div>
+          </div>
+          <div class="grouped-row">
+            <div style="display:flex;align-items:center;gap:12px;">
+              <span style="width:26px;height:26px;border-radius:50%;background:var(--surface-dark);color:var(--text-on-dark);display:grid;place-items:center;font-weight:800;font-size:0.82rem;flex-shrink:0;">2</span>
+              <span style="font-weight:600;font-size:0.92rem;">Confirm & pay cleanly via QR</span>
+            </div>
+          </div>
+          <div class="grouped-row">
+            <div style="display:flex;align-items:center;gap:12px;">
+              <span style="width:26px;height:26px;border-radius:50%;background:var(--surface-dark);color:var(--text-on-dark);display:grid;place-items:center;font-weight:800;font-size:0.82rem;flex-shrink:0;">3</span>
+              <span style="font-weight:600;font-size:0.92rem;">Collect printout at the station</span>
+            </div>
+          </div>
+        </div>
+      `;
+    }
   }
 
   async function loadAll() {
     errWrap.style.display = 'none';
     try {
-      const [session, printersRes, jobsRes] = await Promise.all([
+      const [session, stationRes, jobsRes] = await Promise.all([
         ensureGuestOrUserSession(),
-        apiFetch('/printers'),
+        fetchSelectedStation(),
         apiFetch('/jobs').catch(() => ({ jobs: [] }))
       ]);
 
@@ -74,15 +126,15 @@ export async function initHomeDashboard() {
         avatarEl.textContent = 'G';
       }
 
-      printers = printersRes.printers || [];
-      if (!printers.length) {
+      printers = stationRes.printers || [];
+      selectedPrinter = stationRes.selected;
+      if (!selectedPrinter) {
         stationNameEl.textContent = 'No stations available';
         stationLocEl.textContent = 'Check back shortly';
-        queueCountEl.textContent = '0 jobs';
+        queueCountEl.textContent = 'Queue: 0 jobs';
         statusPillEl.className = 'status-pill offline';
         statusTextEl.textContent = 'Offline';
       } else {
-        selectedPrinter = printers.find((p) => p.station_code === requestedCode) || printers[0];
         renderSelectedPrinter();
       }
 
@@ -94,6 +146,8 @@ export async function initHomeDashboard() {
         .reduce((acc, j) => acc + Number(j.total_amount_paise || 0), 0);
       totalSpendEl.textContent = formatPaise(totalPaise);
 
+      renderLowerSection(jobs);
+
       const activeJob = jobs.find((j) => ['PRINTING', 'ASSIGNED', 'QUEUED', 'AWAITING_PAYMENT'].includes(j.status)) || jobs[0];
       mountBottomNav(navEl, 'home', { latestJobId: activeJob?.id || null });
     } catch (err) {
@@ -101,6 +155,7 @@ export async function initHomeDashboard() {
       errMsgEl.textContent = err.message || 'Could not load station data.';
       jobsCountEl.textContent = '0';
       totalSpendEl.textContent = '₹0.00';
+      renderLowerSection([]);
     }
   }
 
@@ -112,6 +167,7 @@ export async function initHomeDashboard() {
     const body = document.createElement('div');
     body.className = 'stack-sm';
     printers.forEach((p) => {
+      const disp = getStationDisplay(p);
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'btn btn-secondary row-between';
@@ -121,10 +177,10 @@ export async function initHomeDashboard() {
       btn.innerHTML = `
         <div style="text-align:left;">
           <div style="font-weight:700;">${escapeHtml(p.name)}</div>
-          <div style="font-size:0.8rem;color:var(--text-secondary);">${escapeHtml(p.location)} · ${p.queueLength || 0} in queue</div>
+          <div style="font-size:0.8rem;color:var(--text-secondary);">${escapeHtml(p.location)} · ${disp.queueText}</div>
         </div>
-        <span class="status-pill ${p.status === 'ONLINE' ? 'online' : 'offline'}">
-          <span class="status-pill-dot"></span>${escapeHtml(p.status)}
+        <span class="status-pill ${disp.pillClass}">
+          <span class="status-pill-dot"></span>${disp.label}
         </span>
       `;
       btn.addEventListener('click', () => {

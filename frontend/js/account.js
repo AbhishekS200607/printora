@@ -60,7 +60,7 @@ export async function initAccountPage() {
               </div>
             </div>
             <div style="padding-top:10px;border-top:1px solid var(--border-dark);font-size:0.84rem;color:var(--text-on-dark-muted);">
-              Default: ${(prefs.defaultColorMode || 'bw') === 'color' ? 'Colour' : 'B&W'} · ${escapeHtml(prefs.defaultPaperSize || 'A4')} · ${prefs.defaultDuplex ? 'Duplex' : 'Single-sided'}
+              Default: ${(prefs.defaultColorMode || 'bw') === 'color' ? 'Colour' : 'B&W'} · ${escapeHtml(prefs.defaultPaperSize || 'A4')} · ${prefs.defaultDuplex ? 'Double-sided' : 'Single-sided'}
             </div>
           </section>
 
