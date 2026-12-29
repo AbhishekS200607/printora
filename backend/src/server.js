@@ -1,4 +1,5 @@
-import { env } from './config/env.js';
+import { env, validateProductionConfig } from './config/env.js';
+import { getSupabaseAdmin } from './config/supabase.js';
 import { buildApp } from './app.js';
 import { runCleanupPass } from './workers/cleanup.worker.js';
 import { runExpiryPass } from './workers/expiry.worker.js';
@@ -9,6 +10,18 @@ import { paymentService } from './payments/payment.service.js';
 import { paymentReconciliationService } from './payments/reconciliation.service.js';
 
 async function start() {
+  validateProductionConfig(env);
+  if (env.nodeEnv === 'production') {
+    const { data: demoProfiles } = await getSupabaseAdmin()
+      .from('profiles')
+      .select('email')
+      .in('email', ['admin@smartprint.local', 'student@smartprint.local'])
+      .eq('is_active', true);
+    if (demoProfiles && demoProfiles.length > 0) {
+      throw new Error(`Refusing production startup: active demo accounts found (${demoProfiles.map((p) => p.email).join(', ')}).`);
+    }
+  }
+
   const app = await buildApp({
     logger: env.nodeEnv !== 'test' ? { level: 'info' } : false
   });

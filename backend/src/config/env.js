@@ -52,3 +52,29 @@ export const env = {
     guestPerHour: Number(process.env.RATE_LIMIT_GUEST_PER_HOUR || 10)
   }
 };
+
+const KNOWN_DEV_SECRETS = new Set([
+  'smartprint-dev-cookie-secret-change-in-prod-32chars',
+  'smartprint-dev-csrf-secret-change-in-prod-32chars',
+  '7f9c4e2b8a1d6f305c9e1a4b7d2f8e0c3a6b9d1e4f7a2c5b8e0d3f6a9c1b4e7d',
+  '2b5e8a1d4f7c0e3a6b9d2f5e8c1a4b7d0f3e6a9c2b5d8e1f4a7c0b3d6e9f2a5c'
+]);
+
+export function validateProductionConfig(cfg = env) {
+  if (cfg.nodeEnv !== 'production') return;
+
+  if (cfg.localDevMode) {
+    throw new Error('Refusing production startup: LOCAL_DEV_MODE (with in-memory demo accounts) is not allowed in production.');
+  }
+  if (!cfg.supabaseUrl || !cfg.supabaseServiceRoleKey || !cfg.supabaseAnonKey) {
+    throw new Error('Refusing production startup: Supabase credentials (SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY) are required.');
+  }
+  for (const [name, val] of [['COOKIE_SECRET', cfg.cookieSecret], ['CSRF_SECRET', cfg.csrfSecret]]) {
+    if (!val || val.length < 32 || KNOWN_DEV_SECRETS.has(val) || val.includes('change-me') || val.includes('smartprint-dev')) {
+      throw new Error(`Refusing production startup: ${name} is missing, too short (<32 chars), or uses a default/example secret.`);
+    }
+  }
+  if (process.env.ALLOW_MOCK_PAYMENTS === 'true' || cfg.allowMockPayments) {
+    throw new Error('Refusing production startup: ALLOW_MOCK_PAYMENTS must not be enabled in production.');
+  }
+}

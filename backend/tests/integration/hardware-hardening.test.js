@@ -237,3 +237,52 @@ test('Fix 6: Mock simulate endpoints are blocked in production and when opt-in i
     await app.close();
   }
 });
+
+test('Fix 7: validateProductionConfig refuses startup with default secrets, localDevMode, or mock payments', async () => {
+  const { validateProductionConfig } = await import('../../src/config/env.js');
+
+  assert.throws(
+    () => validateProductionConfig({
+      nodeEnv: 'production',
+      localDevMode: true,
+      supabaseUrl: 'https://x.supabase.co',
+      supabaseAnonKey: 'a',
+      supabaseServiceRoleKey: 'b',
+      cookieSecret: 'x'.repeat(40),
+      csrfSecret: 'y'.repeat(40),
+      allowMockPayments: false
+    }),
+    /LOCAL_DEV_MODE/
+  );
+
+  assert.throws(
+    () => validateProductionConfig({
+      nodeEnv: 'production',
+      localDevMode: false,
+      supabaseUrl: 'https://x.supabase.co',
+      supabaseAnonKey: 'a',
+      supabaseServiceRoleKey: 'b',
+      cookieSecret: 'smartprint-dev-cookie-secret-change-in-prod-32chars',
+      csrfSecret: 'y'.repeat(40),
+      allowMockPayments: false
+    }),
+    /COOKIE_SECRET/
+  );
+
+  const prevAllowMock = process.env.ALLOW_MOCK_PAYMENTS;
+  delete process.env.ALLOW_MOCK_PAYMENTS;
+  try {
+    assert.doesNotThrow(() => validateProductionConfig({
+      nodeEnv: 'production',
+      localDevMode: false,
+      supabaseUrl: 'https://x.supabase.co',
+      supabaseAnonKey: 'anon-key',
+      supabaseServiceRoleKey: 'service-key',
+      cookieSecret: 'a9f8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0',
+      csrfSecret: 'b9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0',
+      allowMockPayments: false
+    }));
+  } finally {
+    if (prevAllowMock !== undefined) process.env.ALLOW_MOCK_PAYMENTS = prevAllowMock;
+  }
+});
