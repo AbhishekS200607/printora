@@ -97,6 +97,13 @@ class CupsPrinterAdapter:
         cmd.append(pdf_path)
         return cmd
 
+    @staticmethod
+    def exact_job_id_in_line(line: str, cups_job_id: str) -> bool:
+        stripped = line.strip()
+        if not stripped:
+            return False
+        return stripped.split()[0] == cups_job_id
+
     def get_ipp_job_state(self, cups_job_id: str) -> str:
         """
         Reads the IPP job-state for a specific CUPS job ID.
@@ -104,31 +111,32 @@ class CupsPrinterAdapter:
         """
         # Try ipptool first if available for exact IPP job-state attribute
         job_num = cups_job_id.rsplit("-", 1)[-1] if "-" in cups_job_id else cups_job_id
-        try:
-            ipp = subprocess.run(
-                ["ipptool", "-t", f"ipp://localhost/jobs/{job_num}", "get-job-attributes.test"],
-                capture_output=True,
-                text=True,
-            )
-            ipp_out = (ipp.stdout or "").lower()
-            if ipp.returncode == 0 and "job-state" in ipp_out:
-                m = re.search(r"job-state\s*\([^)]+\)\s*=\s*([a-z0-9-]+)", ipp_out)
-                if m:
-                    raw_state = m.group(1).strip()
-                    state_map = {
-                        "3": "pending",
-                        "4": "pending",
-                        "5": "processing",
-                        "6": "stopped",
-                        "7": "canceled",
-                        "8": "aborted",
-                        "9": "completed",
-                    }
-                    return state_map.get(raw_state, raw_state)
-        except FileNotFoundError:
-            pass
+        if re.fullmatch(r"\d+", job_num):
+            try:
+                ipp = subprocess.run(
+                    ["ipptool", "-t", f"ipp://localhost/jobs/{job_num}", "get-job-attributes.test"],
+                    capture_output=True,
+                    text=True,
+                )
+                ipp_out = (ipp.stdout or "").lower()
+                if ipp.returncode == 0 and "job-state" in ipp_out:
+                    m = re.search(r"job-state\s*\([^)]+\)\s*=\s*([a-z0-9-]+)", ipp_out)
+                    if m:
+                        raw_state = m.group(1).strip()
+                        state_map = {
+                            "3": "pending",
+                            "4": "pending",
+                            "5": "processing",
+                            "6": "stopped",
+                            "7": "canceled",
+                            "8": "aborted",
+                            "9": "completed",
+                        }
+                        return state_map.get(raw_state, raw_state)
+            except FileNotFoundError:
+                pass
 
-        # Fallback: parse lpstat -W all -l -o <printer> for the exact job block
+        # Fallback: parse lpstat -W all -l -o <printer> for the exact job ID token
         lp_all = subprocess.run(
             ["lpstat", "-W", "all", "-l", "-o", self.printer_name],
             capture_output=True,
@@ -140,10 +148,9 @@ class CupsPrinterAdapter:
         for line in out.splitlines():
             stripped = line.strip()
             if not line.startswith((" ", "\t")) and stripped:
-                first_tok = stripped.split()[0]
                 if in_block:
                     break
-                if first_tok == cups_job_id:
+                if self.exact_job_id_in_line(line, cups_job_id):
                     in_block = True
                     block_lines.append(stripped.lower())
             elif in_block:

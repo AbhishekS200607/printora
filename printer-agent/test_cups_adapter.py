@@ -85,6 +85,22 @@ class TestCupsPrinterAdapter(unittest.TestCase):
         self.assertTrue(caps["supports_duplex"])
         self.assertEqual(caps["supported_paper_sizes"], ["A4", "Letter"])
 
+    @patch("cups_adapter.subprocess.run")
+    def test_exact_job_id_never_matches_substring(self, mock_run):
+        # HP_LaserJet-42 is completed, but HP_LaserJet-4 is still processing (must NOT substring-match 42!)
+        lpstat_out = (
+            "HP_LaserJet-42 user 1024 ...\n"
+            "\tStatus: completed\n"
+            "HP_LaserJet-4 user 1024 ...\n"
+            "\tStatus: processing\n"
+        )
+        mock_run.side_effect = [FileNotFoundError(), cp(0, lpstat_out)]
+        state = self.adapter.get_ipp_job_state("HP_LaserJet-4")
+        self.assertEqual(state, "processing")
+
+        self.assertTrue(CupsPrinterAdapter.exact_job_id_in_line("HP_LaserJet-4 user 1024", "HP_LaserJet-4"))
+        self.assertFalse(CupsPrinterAdapter.exact_job_id_in_line("HP_LaserJet-42 user 1024", "HP_LaserJet-4"))
+
 
 if __name__ == "__main__":
     unittest.main()
