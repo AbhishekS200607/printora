@@ -6,6 +6,8 @@ import { saveLocalPdf } from './storage.js';
 import { uploadPdfWithProgress } from './upload.js';
 import { openBottomSheet } from './components/bottom-sheet.js';
 import { renderProgress } from './components/progress.js';
+import { getStationDisplay } from './station.js';
+import { isSupportedImageFile, convertImageFileToPdf } from './image-to-pdf.js';
 
 export async function initHomePage() {
   initOfflineBanner();
@@ -37,12 +39,8 @@ export async function initHomePage() {
   function renderFooterNav(sess) {
     if (!footerNav) return;
     if (sess?.authenticated && sess.user) {
-      const adminHtml = sess.user.role === 'admin'
-        ? `<a href="/admin/index.html" class="btn btn-ghost">Admin</a>`
-        : '';
       footerNav.innerHTML = `
         <a href="/history.html" class="btn btn-ghost">My Prints</a>
-        ${adminHtml}
         <a href="/profile.html" class="btn btn-ghost">${escapeHtml(sess.user.fullName || sess.user.email)}</a>
       `;
     } else {
@@ -62,9 +60,22 @@ export async function initHomePage() {
     stationNameEl.textContent = selectedPrinter.name;
     stationLocEl.textContent = `${selectedPrinter.location} · ${selectedPrinter.station_code}`;
 
-    const st = selectedPrinter.status.toLowerCase();
-    statusPill.className = `status-pill ${st === 'online' ? 'online' : st === 'busy' ? 'busy' : 'offline'}`;
-    statusText.textContent = st.charAt(0).toUpperCase() + st.slice(1);
+    const disp = getStationDisplay(selectedPrinter);
+    statusPill.className = `status-pill ${disp.pillClass}`;
+    statusText.textContent = disp.label;
+
+    const offlineBanner = document.getElementById('upload-offline-banner');
+    if (!disp.isOnline) {
+      if (offlineBanner) offlineBanner.style.display = 'block';
+      if (chooseBtn) chooseBtn.disabled = true;
+      dropzone.style.opacity = '0.55';
+      dropzone.style.pointerEvents = 'none';
+    } else {
+      if (offlineBanner) offlineBanner.style.display = 'none';
+      if (chooseBtn) chooseBtn.disabled = false;
+      dropzone.style.opacity = '1';
+      dropzone.style.pointerEvents = 'auto';
+    }
   }
 
   async function loadData() {
@@ -75,7 +86,7 @@ export async function initHomePage() {
       ]);
       printers = list;
       maxPdfSizeMb = pricing.maxPdfSizeMb || 20;
-      maxSizeLabel.textContent = `PDF files up to ${maxPdfSizeMb} MB`;
+      maxSizeLabel.textContent = `PDF, PNG, JPG, or WebP up to ${maxPdfSizeMb} MB`;
 
       selectedPrinter =
         printers.find((p) => p.station_code.toUpperCase() === requestedCode.toUpperCase()) ||
@@ -138,12 +149,14 @@ export async function initHomePage() {
 
   async function handleFileSelection(file) {
     if (!file) return;
-    if (!selectedPrinter) {
-      notify('ERROR', 'No station selected', 'Please choose an available print station.');
+    if (!selectedPrinter || !getStationDisplay(selectedPrinter).isOnline) {
+      notify('ERROR', 'Station offline', 'This station is offline. Switch to an online station to upload.');
       return;
     }
-    if (!file.name.toLowerCase().endsWith('.pdf')) {
-      notify('ERROR', 'Invalid file', 'Only PDF files are supported.');
+    const isPdf = file.name.toLowerCase().endsWith('.pdf') || file.type === 'application/pdf';
+    const isImg = isSupportedImageFile(file);
+    if (!isPdf && !isImg) {
+      notify('ERROR', 'Invalid file', 'Only PDF, PNG, JPG, and WebP files are supported.');
       dropzone.classList.add('shake');
       setTimeout(() => dropzone.classList.remove('shake'), 350);
       return;
@@ -154,13 +167,17 @@ export async function initHomePage() {
     }
 
     uploadProgressWrap.style.display = 'block';
-    renderProgress(uploadProgressWrap, 8, 'Validating & uploading PDF...');
+    renderProgress(uploadProgressWrap, 8, isImg ? 'Converting image to A4 PDF...' : 'Validating & uploading PDF...');
 
     try {
-      const uploaded = await uploadPdfWithProgress(file, (pct) => {
-        renderProgress(uploadProgressWrap, pct, 'Uploading PDF securely...');
+      const pdfFile = isImg ? await convertImageFileToPdf(file) : file;
+      if (pdfFile.size > maxPdfSizeMb * 1024 * 1024) {
+        throw new Error(`Converted PDF exceeds ${maxPdfSizeMb} MB.`);
+      }
+      const uploaded = await uploadPdfWithProgress(pdfFile, (pct) => {
+        renderProgress(uploadProgressWrap, pct, 'Uploading document securely...');
       });
-      await saveLocalPdf(uploaded.fileId, file);
+      await saveLocalPdf(uploaded.fileId, pdfFile);
       sessionStorage.setItem('sp_last_file', JSON.stringify(uploaded));
       window.location.href = `/print.html?station=${encodeURIComponent(selectedPrinter.station_code)}&fileId=${encodeURIComponent(uploaded.fileId)}`;
     } catch (err) {

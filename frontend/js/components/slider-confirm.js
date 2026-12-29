@@ -1,29 +1,27 @@
 /**
- * Slide-to-confirm control matching the reference emerald pill slider:
- * - Smooth draggable thumb with progress fill
- * - Snaps back when incomplete
- * - Prevents accidental and duplicate submissions
- * - Includes an accessible alternative confirmation button
+ * Glassmorphic Slide-to-Confirm control:
+ * - Glass track, round draggable knob, animated shimmer text
+ * - Confirms only past 90%, otherwise springs back smoothly
+ * - Shows loading spinner then animated check mark, preventing double submission
+ * - Full keyboard (Enter/Space/ArrowRight) and screen-reader support
  */
 export function mountSliderConfirm(container, { label = 'Slide to confirm', onConfirm }) {
   container.innerHTML = `
-    <div class="stack-sm">
-      <div class="slider-confirm" role="group" aria-label="${label}">
-        <div class="slider-fill"></div>
-        <div class="slider-label">${label}</div>
-        <div class="slider-thumb" tabindex="0" role="slider" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="${label}">→</div>
-      </div>
-      <button type="button" class="btn btn-ghost btn-block" style="min-height:38px;font-size:0.85rem;" data-accessible-confirm>
-        Or tap here to confirm order
-      </button>
+    <div class="slider-confirm" role="group" aria-label="Confirm order">
+      <div class="slider-fill"></div>
+      <div class="slider-label">${label}</div>
+      <div class="slider-thumb" tabindex="0" role="slider"
+           aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"
+           aria-label="Confirm order">→</div>
     </div>
+    <div class="sr-only" aria-live="polite" data-slider-live></div>
   `;
 
   const track = container.querySelector('.slider-confirm');
   const fill = container.querySelector('.slider-fill');
   const thumb = container.querySelector('.slider-thumb');
   const labelEl = container.querySelector('.slider-label');
-  const accessibleBtn = container.querySelector('[data-accessible-confirm]');
+  const liveEl = container.querySelector('[data-slider-live]');
 
   let dragging = false;
   let submitting = false;
@@ -42,11 +40,15 @@ export function mountSliderConfirm(container, { label = 'Slide to confirm', onCo
   async function triggerConfirm() {
     if (submitting) return;
     submitting = true;
-    accessibleBtn.disabled = true;
-    labelEl.textContent = 'Creating order...';
-    thumb.textContent = '✓';
+    labelEl.style.color = 'var(--text)';
+    labelEl.textContent = 'Confirming order...';
+    thumb.innerHTML = '<span class="spinner-ring" style="width:20px;height:20px;border-color:rgba(20,20,20,0.25);border-top-color:#141414;"></span>';
+    liveEl.textContent = 'Confirming your print order, please wait.';
     try {
       await onConfirm?.();
+      thumb.innerHTML = '✓';
+      labelEl.textContent = 'Order confirmed';
+      liveEl.textContent = 'Order confirmed.';
     } catch {
       reset();
     }
@@ -54,16 +56,16 @@ export function mountSliderConfirm(container, { label = 'Slide to confirm', onCo
 
   function reset() {
     submitting = false;
-    accessibleBtn.disabled = false;
+    labelEl.style.color = '';
     labelEl.textContent = label;
     thumb.textContent = '→';
-    thumb.style.transition = 'transform 180ms ease';
-    fill.style.transition = 'width 180ms ease';
+    thumb.style.transition = 'transform 240ms cubic-bezier(0.22, 1, 0.36, 1)';
+    fill.style.transition = 'width 240ms cubic-bezier(0.22, 1, 0.36, 1)';
     setProgress(0);
     setTimeout(() => {
       thumb.style.transition = '';
       fill.style.transition = '';
-    }, 200);
+    }, 260);
   }
 
   thumb.addEventListener('pointerdown', (e) => {
@@ -90,14 +92,21 @@ export function mountSliderConfirm(container, { label = 'Slide to confirm', onCo
     reset();
   });
 
+  thumb.addEventListener('pointercancel', () => {
+    if (!dragging || submitting) return;
+    dragging = false;
+    reset();
+  });
+
   thumb.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' || e.key === ' ') {
+    if (submitting) return;
+    if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowRight') {
       e.preventDefault();
+      maxTravel = track.clientWidth - thumb.clientWidth - 10;
+      setProgress(maxTravel);
       triggerConfirm();
     }
   });
-
-  accessibleBtn.addEventListener('click', triggerConfirm);
 
   return { reset };
 }

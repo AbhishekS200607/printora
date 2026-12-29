@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Welcome — printora.</title>
+  <meta name="description" content="Printora — Printing, Simplified. Fast self-service document printing." />
+  <link rel="icon" type="image/svg+xml" href="/assets/icons/favicon.svg" />
+  <link rel="stylesheet" href="/css/tokens.css" />
+  <link rel="stylesheet" href="/css/reset.css" />
+  <link rel="stylesheet" href="/css/global.css" />
+  <link rel="stylesheet" href="/css/components.css" />
+  <link rel="stylesheet" href="/css/animations.css" />
+  <link rel="stylesheet" href="/css/responsive.css" />
+</head>
+<body>
+  <main class="mobile-shell page-enter stack-md" style="padding-bottom:max(24px, env(safe-area-inset-bottom));">
+    <header class="app-header">
+      <a href="/welcome.html" class="brand-wordmark">printora<span class="brand-wordmark-dot">.</span></a>
+      <button id="theme-toggle-btn" type="button" class="theme-toggle" aria-label="Toggle theme"></button>
+    </header>
+
+    <section class="card-dark stack-md" style="padding:22px;">
+      <!-- Original SVG Printer Illustration -->
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+        <svg width="88" height="72" viewBox="0 0 88 72" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <rect x="18" y="6" width="52" height="18" rx="4" fill="#FFFFFF" stroke="#141414" stroke-width="2"/>
+          <rect x="6" y="20" width="76" height="32" rx="10" fill="#141414"/>
+          <circle cx="68" cy="31" r="4" fill="#F26B0F"/>
+          <rect x="20" y="38" width="48" height="28" rx="5" fill="#FFFFFF" stroke="#141414" stroke-width="2"/>
+          <line x1="28" y1="46" x2="60" y2="46" stroke="#141414" stroke-width="2.5" stroke-linecap="round"/>
+          <line x1="28" y1="53" x2="52" y2="53" stroke="#F26B0F" stroke-width="2.5" stroke-linecap="round"/>
+          <line x1="28" y1="60" x2="44" y2="60" stroke="#6B6B73" stroke-width="2.5" stroke-linecap="round"/>
+        </svg>
+        <span style="padding:5px 12px;border-radius:var(--radius-pill);background:var(--surface-dark-elevated);color:var(--primary);font-size:0.78rem;font-weight:700;">
+          Self-Service Print
+        </span>
+      </div>
+
+      <h1 class="large-title" style="font-size:1.95rem;color:var(--text-on-dark);">
+        Skip the line. Print from your phone.
+      </h1>
+      <p style="color:var(--text-on-dark-muted);font-size:0.94rem;">
+        Upload your PDF, pick pages and colour, pay via QR, and collect at the station.
+      </p>
+    </section>
+
+    <section class="stack-sm">
+      <button id="continue-guest-btn" type="button" class="btn btn-primary btn-block" style="min-height:50px;font-size:1rem;font-weight:700;">
+        Continue as guest
+      </button>
+      <a href="/login.html" class="btn btn-dark btn-block" style="min-height:48px;">
+        Log in
+      </a>
+      <a href="/register.html" class="btn btn-secondary btn-block" style="min-height:48px;">
+        Create account
+      </a>
+      <div id="welcome-error" class="field-error" style="text-align:center;"></div>
+    </section>
+  </main>
+
+  <script type="module">
+    import { mountThemeToggleButton } from '/js/theme.js';
+    import { ensureGuestOrUserSession } from '/js/api.js';
+
+    mountThemeToggleButton(document.getElementById('theme-toggle-btn'));
+
+    const guestBtn = document.getElementById('continue-guest-btn');
+    const errEl = document.getElementById('welcome-error');
+
+    guestBtn.addEventListener('click', async () => {
+      guestBtn.disabled = true;
+      guestBtn.textContent = 'Starting session...';
+      errEl.textContent = '';
+      try {
+        await ensureGuestOrUserSession();
+        sessionStorage.setItem('printora_welcomed', '1');
+        window.location.href = '/';
+      } catch (err) {
+        errEl.textContent = err.message || 'Could not start guest session. Please retry.';
+        guestBtn.disabled = false;
+        guestBtn.textContent = 'Continue as guest';
+      }
+    });
+  </script>
+</body>
+</html>

@@ -5,6 +5,7 @@ import { subscribeRealtime } from './realtime.js';
 import { initOfflineBanner, notify } from './notifications.js';
 import { renderQrSvg } from './components/qr.js';
 import { showModal } from './components/modal.js';
+import { getStationDisplay } from './station.js';
 
 export async function initCheckoutPage() {
   initOfflineBanner();
@@ -65,30 +66,52 @@ export async function initCheckoutPage() {
       currentPayment = created.payment;
     }
 
+    let stationOnline = true;
+    try {
+      const { printer } = await apiFetch(`/printers/${encodeURIComponent(currentJob.printer_id)}`);
+      const disp = getStationDisplay(printer);
+      stationOnline = disp.isOnline;
+      const pillEl = document.getElementById('checkout-station-pill');
+      const pillTextEl = document.getElementById('checkout-station-text');
+      if (pillEl) pillEl.className = `status-pill ${disp.pillClass}`;
+      if (pillTextEl) pillTextEl.textContent = disp.label;
+    } catch {}
+
+    const offlineBanner = document.getElementById('checkout-offline-banner');
+    if (offlineBanner) offlineBanner.style.display = stationOnline ? 'none' : 'block';
+    if (!stationOnline) {
+      sameDeviceBtn.style.pointerEvents = 'none';
+      sameDeviceBtn.style.opacity = '0.5';
+      sameDeviceBtn.setAttribute('aria-disabled', 'true');
+      document.querySelectorAll('[data-sim-outcome]').forEach((b) => { b.disabled = true; });
+    } else {
+      sameDeviceBtn.style.pointerEvents = 'auto';
+      sameDeviceBtn.style.opacity = '1';
+      sameDeviceBtn.removeAttribute('aria-disabled');
+      document.querySelectorAll('[data-sim-outcome]').forEach((b) => { b.disabled = false; });
+    }
+
+    summaryEl.className = 'grouped-list';
     summaryEl.innerHTML = `
-      <h2 style="font-size:1.05rem;font-weight:700;margin-bottom:4px;">Order summary</h2>
-      <div class="row-between" style="font-size:0.9375rem;">
+      <div class="grouped-row">
         <span style="color:var(--text-secondary);">File</span>
-        <strong style="max-width:65%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(currentJob.document_name)}</strong>
+        <strong style="max-width:62%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(currentJob.document_name)}</strong>
       </div>
-      <div class="row-between" style="font-size:0.9375rem;">
-        <span style="color:var(--text-secondary);">Pages</span>
-        <strong>${currentJob.selected_pages_count}</strong>
+      <div class="grouped-row">
+        <span style="color:var(--text-secondary);">Pages & Copies</span>
+        <strong>${currentJob.selected_pages_count} pages × ${currentJob.copies}</strong>
       </div>
-      <div class="row-between" style="font-size:0.9375rem;">
-        <span style="color:var(--text-secondary);">Copies</span>
-        <strong>${currentJob.copies}</strong>
-      </div>
-      <div class="row-between" style="font-size:0.9375rem;">
+      <div class="grouped-row">
         <span style="color:var(--text-secondary);">Print</span>
-        <strong>${currentJob.color_mode === 'color' ? 'Colour' : 'B&W'} · ${currentJob.duplex ? 'Duplex' : 'Single-sided'}</strong>
+        <strong>${currentJob.color_mode === 'color' ? 'Colour' : 'B&W'} · ${currentJob.duplex ? 'Double-sided' : 'Single-sided'}</strong>
       </div>
-      <hr style="border:none;border-top:1px solid var(--border);margin:6px 0;" />
-      <div class="row-between" style="font-size:1.25rem;">
+      <div class="grouped-row" style="font-size:1.15rem;">
         <strong>Total</strong>
         <strong style="color:var(--primary);">${formatPaise(currentJob.total_amount_paise)}</strong>
       </div>
     `;
+
+    const qrDetailsEl = document.getElementById('checkout-qr-details');
 
     if (currentPayment) {
       const upiCfg = data.upiConfig || {};
@@ -108,21 +131,84 @@ export async function initCheckoutPage() {
         envPillEl.textContent = isLive ? 'Bank-Approved UPI' : 'Demo payment';
       }
       sameDeviceBtn.href = isLive ? upiCfg.upiUri : demoUrl;
-      sameDeviceBtn.textContent = isLive ? 'Pay with UPI App' : 'Open Demo Checkout on this device';
+      sameDeviceBtn.textContent = isLive ? 'Pay with UPI App' : 'Pay now (Demo)';
 
-      if (currentPayment.status === 'PENDING') {
-        startCountdown(currentPayment.expires_at);
+      if (currentPayment.status === 'SUCCEEDED') {
+        if (countdownTimer) clearInterval(countdownTimer);
+        countdownEl.textContent = 'PAID';
+        statusRowEl.style.flexDirection = 'column';
         statusRowEl.innerHTML = `
-          <div class="spinner-ring" aria-hidden="true"></div>
-          <strong style="font-size:0.95rem;">Awaiting confirmation</strong>
+          <div style="width:44px;height:44px;border-radius:9999px;background:var(--success-soft);color:var(--success);display:grid;place-items:center;font-size:1.25rem;font-weight:800;">✓</div>
+          <strong style="font-size:1.05rem;color:var(--success);">Payment confirmed!</strong>
+          <span style="font-size:0.86rem;color:var(--text-secondary);">Redirecting to live print status…</span>
         `;
+        setTimeout(() => {
+          window.location.href = `/status.html?jobId=${encodeURIComponent(jobId)}`;
+        }, 700);
+      } else if (currentPayment.status === 'PENDING') {
+        startCountdown(currentPayment.expires_at);
+        if (qrDetailsEl) qrDetailsEl.style.display = 'block';
+        sameDeviceBtn.style.display = 'inline-flex';
+        const isQueued = currentPayment.slot_status === 'QUEUED' && currentPayment.queue_position > 1;
+        statusRowEl.style.flexDirection = isQueued ? 'column' : 'row';
+        statusRowEl.innerHTML = isQueued
+          ? `
+            <div class="row-wrap" style="justify-content:center;gap:8px;">
+              <div class="spinner-ring" aria-hidden="true"></div>
+              <strong style="font-size:0.98rem;">Payment pending (Queue #${currentPayment.queue_position})</strong>
+            </div>
+            <span style="font-size:0.84rem;color:var(--text-secondary);">Waiting for the active checkout ahead of you to finish.</span>
+          `
+          : `
+            <div class="spinner-ring" aria-hidden="true"></div>
+            <strong style="font-size:0.95rem;">Awaiting confirmation</strong>
+          `;
       } else {
         if (countdownTimer) clearInterval(countdownTimer);
-        countdownEl.textContent = currentPayment.status;
+        const st = currentPayment.status;
+        countdownEl.textContent = st;
+        if (qrDetailsEl) qrDetailsEl.style.display = 'none';
+        sameDeviceBtn.style.display = 'none';
+
+        const isReview = ['REVIEW_REQUIRED', 'AMOUNT_MISMATCH'].includes(st);
+        const title = st === 'EXPIRED'
+          ? 'Payment session expired'
+          : isReview
+            ? 'Payment under review'
+            : 'Payment failed';
+        const fallbackMsg = st === 'EXPIRED'
+          ? 'This checkout timer ran out before payment was confirmed.'
+          : isReview
+            ? 'An admin is checking this transaction before releasing your print.'
+            : 'Your payment did not go through. No print job was queued.';
+
+        statusRowEl.style.flexDirection = 'column';
         statusRowEl.innerHTML = `
-          <span class="badge ${statusBadgeClass(currentPayment.status)}">${escapeHtml(currentPayment.status)}</span>
-          <span style="font-size:0.875rem;color:var(--error);">${escapeHtml(currentPayment.failure_reason || '')}</span>
+          <div style="width:44px;height:44px;border-radius:9999px;background:${isReview ? 'var(--warning-soft)' : 'var(--error-soft)'};color:${isReview ? 'var(--warning)' : 'var(--error)'};display:grid;place-items:center;font-size:1.2rem;font-weight:800;">!</div>
+          <strong style="font-size:1.05rem;color:${isReview ? 'var(--warning)' : 'var(--error)'};">${title}</strong>
+          <span style="font-size:0.875rem;color:var(--text-secondary);max-width:340px;">${escapeHtml(currentPayment.failure_reason || fallbackMsg)}</span>
+          ${!isReview ? `<button id="retry-payment-btn" type="button" class="btn btn-primary" style="margin-top:6px;min-height:42px;padding:0 22px;">Try payment again</button>` : ''}
         `;
+
+        document.getElementById('retry-payment-btn')?.addEventListener('click', async (e) => {
+          const btn = e.currentTarget;
+          btn.disabled = true;
+          btn.textContent = 'Starting new session…';
+          try {
+            const created = await apiFetch('/payments/sessions', {
+              method: 'POST',
+              body: { jobId, idempotencyKey: `pay_${jobId}_${Date.now()}` }
+            });
+            currentPayment = created.payment;
+            qrRenderedForSession = null;
+            notify('INFORMATION', 'New checkout ready', 'Please complete payment before the timer expires.');
+            await loadOrder();
+          } catch (err) {
+            btn.disabled = false;
+            btn.textContent = 'Try payment again';
+            notify('ERROR', 'Could not retry payment', err.message);
+          }
+        });
       }
     }
   }

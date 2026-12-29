@@ -1,6 +1,6 @@
 import { apiFetch } from '../api.js';
 import { escapeHtml } from '../auth.js';
-import { formatPaise, statusBadgeClass } from '../config.js';
+import { formatPaise, statusBadgeClass, formatIndianDateTime } from '../config.js';
 import { notify } from '../notifications.js';
 import { subscribeRealtime } from '../realtime.js';
 import { requireAdminPage } from './dashboard.js';
@@ -62,22 +62,33 @@ export async function initAdminPayments() {
     document.getElementById('ps-fifo').checked = Boolean(settings.fifoExclusiveSlot);
     document.getElementById('ps-mock').checked = Boolean(settings.allowMockPayments);
 
-    tbody.innerHTML = payments.map((p) => {
+    const sortedPayments = [...payments].sort((a, b) => {
+      const aRev = ['REVIEW_REQUIRED', 'AMOUNT_MISMATCH'].includes(a.status) ? 0 : ['FAILED', 'EXPIRED'].includes(a.status) ? 1 : 2;
+      const bRev = ['REVIEW_REQUIRED', 'AMOUNT_MISMATCH'].includes(b.status) ? 0 : ['FAILED', 'EXPIRED'].includes(b.status) ? 1 : 2;
+      if (aRev !== bRev) return aRev - bRev;
+      return new Date(b.created_at) - new Date(a.created_at);
+    });
+
+    tbody.innerHTML = sortedPayments.map((p) => {
       const needsReview = ['REVIEW_REQUIRED', 'AMOUNT_MISMATCH'].includes(p.status);
+      const isFailure = needsReview || ['FAILED', 'EXPIRED'].includes(p.status);
       return `
-        <tr>
-          <td><strong>${escapeHtml(p.order_code || '—')}</strong></td>
+        <tr class="${isFailure ? 'row-review' : ''}">
+          <td>
+            <strong>${escapeHtml(p.order_code || '—')}</strong>
+            <div style="font-size:0.76rem;color:var(--text-secondary);">${formatIndianDateTime(p.created_at)}</div>
+          </td>
           <td style="font-family:var(--font-mono);font-size:0.8rem;">${escapeHtml(p.payment_session_id)}</td>
           <td>${p.queue_position ? `#${p.queue_position} (${escapeHtml(p.slot_status || 'ACTIVE')})` : escapeHtml(p.slot_status || 'DONE')}</td>
           <td><strong>${formatPaise(p.amount_paise)}</strong></td>
           <td><span class="badge ${statusBadgeClass(p.status)}">${escapeHtml(p.status)}</span></td>
-          <td style="font-size:0.825rem;color:var(--text-secondary);max-width:240px;">${escapeHtml(p.failure_reason || '—')}</td>
+          <td style="font-size:0.825rem;color:${isFailure ? 'var(--error)' : 'var(--text-secondary)'};max-width:260px;">${escapeHtml(p.failure_reason || '—')}</td>
           <td>
-            ${needsReview ? `<button class="btn btn-primary" style="min-height:34px;padding:0 12px;font-size:0.8rem;" data-resolve-pay="${p.id}">Mark as resolved</button>` : `<span style="font-size:0.8rem;color:var(--text-secondary);">${new Date(p.created_at).toLocaleDateString()}</span>`}
+            ${needsReview ? `<button class="btn btn-primary btn-xs" data-resolve-pay="${p.id}">Mark as resolved</button>` : `<span style="font-size:0.8rem;color:var(--text-secondary);">${p.is_simulated ? 'Demo' : 'Live'}</span>`}
           </td>
         </tr>
       `;
-    }).join('') || `<tr><td colspan="7">No payment records yet.</td></tr>`;
+    }).join('') || `<tr><td colspan="7" class="admin-state-box">No payment records yet.</td></tr>`;
 
     tbody.querySelectorAll('[data-resolve-pay]').forEach((btn) => {
       btn.addEventListener('click', async () => {
@@ -215,5 +226,10 @@ export async function initAdminPayments() {
   });
 
   await loadAll();
-  subscribeRealtime({ 'payment.updated': loadAll, 'payment.queue_updated': loadAll, 'gmail.observation': loadAll }, loadAll);
+  subscribeRealtime({
+    'job.updated': loadAll,
+    'payment.updated': loadAll,
+    'payment.queue_updated': loadAll,
+    'gmail.observation': loadAll
+  }, loadAll);
 }

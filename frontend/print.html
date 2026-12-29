@@ -12,17 +12,24 @@
   <link rel="stylesheet" href="/css/animations.css" />
   <link rel="stylesheet" href="/css/responsive.css" />
 </head>
-<body>
+<body class="print-page">
   <main class="desktop-split page-enter stack-md">
     <header class="app-header">
       <div class="app-header-left">
-        <a href="/" class="back-btn" aria-label="Back to upload">
+        <a href="/upload.html" class="back-btn" aria-label="Back to upload">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
         </a>
-        <h1 style="font-size:1.2rem;font-weight:700;">Print settings</h1>
+        <h1 class="large-title" style="font-size:1.25rem;white-space:nowrap;">Print settings</h1>
       </div>
-      <span id="station-badge" class="badge badge-neutral">...</span>
+      <div class="row-wrap" style="gap:6px;flex-wrap:nowrap;">
+        <span id="station-badge" class="status-pill online"><span class="status-pill-dot"></span><span id="station-badge-text">...</span></span>
+        <button id="theme-toggle-btn" type="button" class="theme-toggle" aria-label="Toggle theme"></button>
+      </div>
     </header>
+
+    <div id="print-offline-banner" class="card" style="display:none;border-color:var(--error);color:var(--error);font-weight:600;" role="alert">
+      This station is offline. Switch to an online station before confirming.
+    </div>
 
     <div class="print-layout">
       <!-- Interactive PDF Preview -->
@@ -38,75 +45,91 @@
       </section>
 
       <!-- Settings & Slide-to-Confirm -->
-      <section class="card stack-md" style="border-radius:var(--radius-xl);">
+      <section class="glass-card stack-md">
         <div class="file-row">
           <div class="pdf-badge-icon">PDF</div>
           <div style="min-width:0;flex:1;">
             <div id="file-name-label" style="font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">document.pdf</div>
             <div id="file-meta-label" style="font-size:0.85rem;color:var(--text-secondary);">0 pages</div>
           </div>
-          <a href="/" class="btn btn-ghost" style="min-height:34px;font-size:0.85rem;">Change</a>
+          <a href="/" class="btn btn-secondary" style="min-height:38px;padding:0 14px;font-size:0.84rem;">Change</a>
         </div>
 
-        <!-- Pages -->
-        <div class="stack-sm">
-          <div class="setting-row">
-            <label class="setting-label" for="pages-mode-select">Pages</label>
-            <select id="pages-mode-select" class="select-compact">
-              <option value="all">All pages</option>
-              <option value="1">First page only</option>
-              <option value="custom">Custom range</option>
-            </select>
+        <div class="grouped-list no-mobile-blur">
+          <!-- Pages -->
+          <div class="grouped-row" style="flex-direction:column;align-items:stretch;">
+            <div class="row-between">
+              <label class="setting-label" for="pages-mode-select">Pages</label>
+              <select id="pages-mode-select" class="select-compact">
+                <option value="all">All pages</option>
+                <option value="1">First page only</option>
+                <option value="custom">Custom range</option>
+              </select>
+            </div>
+            <div id="custom-range-wrap" class="stack-sm" style="display:none;margin-top:8px;">
+              <input id="page-range-input" class="input" type="text" value="all" placeholder="e.g. 1-3, 5" aria-label="Custom page range" />
+              <div id="page-range-error" class="field-error"></div>
+            </div>
           </div>
-          <div id="custom-range-wrap" class="stack-sm" style="display:none;">
-            <input id="page-range-input" class="input" type="text" value="all" placeholder="e.g. 1-3, 5" aria-label="Custom page range" />
-            <div id="page-range-error" class="field-error"></div>
+
+          <!-- Copies -->
+          <div class="grouped-row">
+            <span class="setting-label">Copies</span>
+            <div class="stepper">
+              <button id="copies-minus" type="button" class="stepper-btn" aria-label="Decrease copies">−</button>
+              <span id="copies-val" class="stepper-val">1</span>
+              <button id="copies-plus" type="button" class="stepper-btn" aria-label="Increase copies">+</button>
+            </div>
+          </div>
+
+          <!-- Colour -->
+          <div class="grouped-row">
+            <span class="setting-label">Colour</span>
+            <div id="color-segments" class="capsule-group" role="group" aria-label="Color mode"></div>
+          </div>
+
+          <!-- Sides -->
+          <div class="grouped-row">
+            <span class="setting-label">Sides</span>
+            <div id="duplex-segments" class="capsule-group" role="group" aria-label="Print sides"></div>
+          </div>
+
+          <!-- Paper Size -->
+          <div id="paper-row" class="grouped-row" style="display:none;">
+            <label class="setting-label" for="paper-select">Paper</label>
+            <select id="paper-select" class="select-compact"></select>
           </div>
         </div>
 
-        <!-- Copies -->
-        <div class="setting-row">
-          <span class="setting-label">Copies</span>
-          <div class="stepper">
-            <button id="copies-minus" type="button" class="stepper-btn" aria-label="Decrease copies">−</button>
-            <span id="copies-val" class="stepper-val">1</span>
-            <button id="copies-plus" type="button" class="stepper-btn" aria-label="Increase copies">+</button>
+        <div class="desktop-confirm-panel">
+          <div class="row-between" style="font-size:1.05rem;">
+            <span id="desktop-summary-line" style="font-weight:800;">0 pages · ₹0.00</span>
+            <span id="desktop-unit-rate-label" style="font-size:0.85rem;color:var(--text-secondary);"></span>
           </div>
+          <button id="desktop-confirm-btn" type="button" class="btn btn-primary btn-block" style="min-height:48px;font-weight:700;">
+            Confirm order
+          </button>
         </div>
-
-        <!-- Colour -->
-        <div class="setting-row">
-          <span class="setting-label">Colour</span>
-          <div id="color-segments" class="capsule-group" role="group" aria-label="Color mode"></div>
-        </div>
-
-        <!-- Sides -->
-        <div class="setting-row">
-          <span class="setting-label">Sides</span>
-          <div id="duplex-segments" class="capsule-group" role="group" aria-label="Print sides"></div>
-        </div>
-
-        <!-- Paper Size (shown if multiple supported) -->
-        <div id="paper-row" class="setting-row" style="display:none;">
-          <label class="setting-label" for="paper-select">Paper</label>
-          <select id="paper-select" class="select-compact"></select>
-        </div>
-
-        <hr style="border:none;border-top:1px solid var(--border);margin:2px 0;" />
-
-        <div class="row-between" style="font-size:1.05rem;">
-          <span id="summary-line" style="font-weight:700;">0 pages · ₹0.00</span>
-          <span id="unit-rate-label" style="font-size:0.85rem;color:var(--text-secondary);"></span>
-        </div>
-
-        <div id="slider-confirm-wrap"></div>
       </section>
     </div>
   </main>
 
+  <div class="sticky-action-bar sticky-action-bar--solid">
+    <div class="sticky-action-inner">
+      <div class="row-between" style="font-size:1.05rem;">
+        <span id="summary-line" style="font-weight:800;">0 pages · ₹0.00</span>
+        <span id="unit-rate-label" style="font-size:0.85rem;color:var(--text-secondary);"></span>
+      </div>
+      <div id="slider-confirm-wrap"></div>
+    </div>
+  </div>
+
   <script type="module">
+    import { mountThemeToggleButton } from '/js/theme.js';
+    mountThemeToggleButton(document.getElementById('theme-toggle-btn'));
     import { apiFetch, ensureGuestOrUserSession } from '/js/api.js';
-    import { formatPaise } from '/js/config.js';
+    import { formatPaise, formatFileSize } from '/js/config.js';
+    import { getStationDisplay } from '/js/station.js';
     import { initOfflineBanner, notify } from '/js/notifications.js';
     import { getLocalPdf } from '/js/storage.js';
     import { openPdfFromArrayBuffer, renderPdfPageToCanvas } from '/js/pdf.js';
@@ -155,14 +178,19 @@
       printer = p;
       pricingRules = rules;
 
-      document.getElementById('station-badge').textContent = `${p.station_code} · ${p.status}`;
+      const disp = getStationDisplay(p);
+      const badgeEl = document.getElementById('station-badge');
+      badgeEl.className = `status-pill ${disp.pillClass}`;
+      document.getElementById('station-badge-text').textContent = disp.label;
+      if (!disp.isOnline) {
+        document.getElementById('print-offline-banner').style.display = 'block';
+      }
 
       if (localPdf) {
         pdfDoc = await openPdfFromArrayBuffer(localPdf.buffer);
         totalPdfPages = pdfDoc.numPages;
         document.getElementById('file-name-label').textContent = localPdf.name;
-        const sizeMb = (localPdf.size / (1024 * 1024)).toFixed(1);
-        document.getElementById('file-meta-label').textContent = `${totalPdfPages} pages · ${sizeMb} MB`;
+        document.getElementById('file-meta-label').textContent = `${totalPdfPages} pages · ${formatFileSize(localPdf.size)}`;
         await renderPage();
       } else if (storedMeta) {
         document.getElementById('file-name-label').textContent = storedMeta.filename;
@@ -188,7 +216,7 @@
 
       // Sides capsule
       const duplexOpts = [{ val: false, label: 'Single-sided' }];
-      if (cap.supports_duplex) duplexOpts.push({ val: true, label: 'Duplex' });
+      if (cap.supports_duplex) duplexOpts.push({ val: true, label: 'Double-sided' });
       if (!cap.supports_duplex) state.duplex = false;
 
       const duplexGroup = document.getElementById('duplex-segments');
@@ -248,34 +276,56 @@
 
       updateSummary();
 
+      async function submitPrintOrder() {
+        if (!getStationDisplay(printer).isOnline) {
+          notify('ERROR', 'Station offline', 'This station is offline. Switch to an online station to continue.');
+          throw new Error('Station offline');
+        }
+        const rangeRes = countPagesInRange(state.pageRange, totalPdfPages);
+        if (!rangeRes.valid) {
+          notify('ERROR', 'Invalid page range', rangeRes.error);
+          throw new Error(rangeRes.error);
+        }
+        const { job } = await apiFetch('/jobs', {
+          method: 'POST',
+          body: {
+            fileId,
+            printerId: printer.id,
+            pageRange: state.pageRange,
+            copies: state.copies,
+            colorMode: state.colorMode,
+            paperSize: state.paperSize,
+            duplex: state.duplex,
+            idempotencyKey
+          }
+        });
+        await apiFetch('/payments/sessions', {
+          method: 'POST',
+          body: { jobId: job.id, idempotencyKey: `pay_${job.id}` }
+        });
+        window.location.href = `/checkout.html?jobId=${encodeURIComponent(job.id)}`;
+      }
+
       mountSliderConfirm(document.getElementById('slider-confirm-wrap'), {
         label: 'Slide to confirm',
-        onConfirm: async () => {
-          const rangeRes = countPagesInRange(state.pageRange, totalPdfPages);
-          if (!rangeRes.valid) {
-            notify('ERROR', 'Invalid page range', rangeRes.error);
-            throw new Error(rangeRes.error);
-          }
-          const { job } = await apiFetch('/jobs', {
-            method: 'POST',
-            body: {
-              fileId,
-              printerId: printer.id,
-              pageRange: state.pageRange,
-              copies: state.copies,
-              colorMode: state.colorMode,
-              paperSize: state.paperSize,
-              duplex: state.duplex,
-              idempotencyKey
-            }
-          });
-          await apiFetch('/payments/sessions', {
-            method: 'POST',
-            body: { jobId: job.id, idempotencyKey: `pay_${job.id}` }
-          });
-          window.location.href = `/checkout.html?jobId=${encodeURIComponent(job.id)}`;
-        }
+        onConfirm: submitPrintOrder
       });
+
+      const desktopBtn = document.getElementById('desktop-confirm-btn');
+      if (desktopBtn) {
+        desktopBtn.addEventListener('click', async () => {
+          if (desktopBtn.disabled) return;
+          desktopBtn.disabled = true;
+          const prev = desktopBtn.textContent;
+          desktopBtn.textContent = 'Creating order…';
+          try {
+            await submitPrintOrder();
+          } catch {
+            desktopBtn.disabled = false;
+            desktopBtn.textContent = prev;
+          }
+        });
+      }
     }
 
     function updateSummary() {
@@ -294,8 +344,14 @@
         copies: state.copies
       });
       if (price) {
-        document.getElementById('summary-line').textContent = `${price.totalPages} pages · ${formatPaise(price.totalAmountPaise)}`;
-        document.getElementById('unit-rate-label').textContent = `${formatPaise(price.unitPricePaise)}/pg`;
+        const sumText = `${price.totalPages} pages · ${formatPaise(price.totalAmountPaise)}`;
+        const rateText = `${formatPaise(price.unitPricePaise)}/pg`;
+        document.getElementById('summary-line').textContent = sumText;
+        document.getElementById('unit-rate-label').textContent = rateText;
+        const dSum = document.getElementById('desktop-summary-line');
+        const dRate = document.getElementById('desktop-unit-rate-label');
+        if (dSum) dSum.textContent = sumText;
+        if (dRate) dRate.textContent = rateText;
       }
     }
 

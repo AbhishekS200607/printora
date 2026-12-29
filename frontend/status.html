@@ -13,15 +13,16 @@
   <link rel="stylesheet" href="/css/responsive.css" />
   <link rel="stylesheet" href="/css/print.css" />
 </head>
-<body>
+<body class="status-page">
   <main class="mobile-shell page-enter stack-lg">
     <header class="app-header no-print">
       <div class="app-header-left">
         <a href="/" class="back-btn" aria-label="Back to home">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
         </a>
-        <h1 style="font-size:1.2rem;font-weight:700;">Print status</h1>
+        <h1 class="large-title" style="font-size:1.55rem;">Print status</h1>
       </div>
+      <button id="theme-toggle-btn" type="button" class="theme-toggle" aria-label="Toggle theme"></button>
     </header>
 
     <section id="status-hero" class="stack-sm" style="align-items:center;text-align:center;padding:8px 0;"></section>
@@ -37,8 +38,14 @@
     <footer id="status-actions" class="stack-sm no-print"></footer>
   </main>
 
+  <nav id="mobile-bottom-nav" class="no-print"></nav>
+
   <script type="module">
+    import { mountThemeToggleButton } from '/js/theme.js';
+    import { mountBottomNav } from '/js/components/bottom-nav.js';
     import { initStatusPage } from '/js/queue.js';
+    mountThemeToggleButton(document.getElementById('theme-toggle-btn'));
+    mountBottomNav(document.getElementById('mobile-bottom-nav'), 'status');
     initStatusPage();
   </script>
 </body>
