@@ -97,7 +97,75 @@ class CupsPrinterAdapter:
         cmd.append(pdf_path)
         return cmd
 
-    def print_pdf(self, pdf_path: str, job: dict, on_progress=None, timeout_seconds: int = None) -> str:
+    def get_ipp_job_state(self, cups_job_id: str) -> str:
+        """
+        Reads the IPP job-state for a specific CUPS job ID.
+        Returns one of: 'completed', 'canceled', 'aborted', 'processing', 'pending', 'stopped', 'unknown'.
+        """
+        # Try ipptool first if available for exact IPP job-state attribute
+        job_num = cups_job_id.rsplit("-", 1)[-1] if "-" in cups_job_id else cups_job_id
+        try:
+            ipp = subprocess.run(
+                ["ipptool", "-t", f"ipp://localhost/jobs/{job_num}", "get-job-attributes.test"],
+                capture_output=True,
+                text=True,
+            )
+            ipp_out = (ipp.stdout or "").lower()
+            if ipp.returncode == 0 and "job-state" in ipp_out:
+                m = re.search(r"job-state\s*\([^)]+\)\s*=\s*([a-z0-9-]+)", ipp_out)
+                if m:
+                    raw_state = m.group(1).strip()
+                    state_map = {
+                        "3": "pending",
+                        "4": "pending",
+                        "5": "processing",
+                        "6": "stopped",
+                        "7": "canceled",
+                        "8": "aborted",
+                        "9": "completed",
+                    }
+                    return state_map.get(raw_state, raw_state)
+        except FileNotFoundError:
+            pass
+
+        # Fallback: parse lpstat -W all -l -o <printer> for the exact job block
+        lp_all = subprocess.run(
+            ["lpstat", "-W", "all", "-l", "-o", self.printer_name],
+            capture_output=True,
+            text=True,
+        )
+        out = lp_all.stdout or ""
+        in_block = False
+        block_lines = []
+        for line in out.splitlines():
+            stripped = line.strip()
+            if not line.startswith((" ", "\t")) and stripped:
+                first_tok = stripped.split()[0]
+                if in_block:
+                    break
+                if first_tok == cups_job_id:
+                    in_block = True
+                    block_lines.append(stripped.lower())
+            elif in_block:
+                block_lines.append(stripped.lower())
+
+        if not in_block:
+            return "unknown"
+
+        block_text = "\n".join(block_lines)
+        if "aborted" in block_text:
+            return "aborted"
+        if "canceled" in block_text or "cancelled" in block_text:
+            return "canceled"
+        if "stopped" in block_text:
+            return "stopped"
+        if "completed" in block_text:
+            return "completed"
+        if "printing" in block_text or "processing" in block_text:
+            return "processing"
+        return "pending"
+
+    def print_pdf(self, pdf_path: str, job: dict, on_progress=None, timeout_seconds: int = None, on_job_submitted=None) -> str:
         cmd = self.build_lp_command(pdf_path, job)
         proc = subprocess.run(cmd, capture_output=True, text=True)
         if proc.returncode != 0:
@@ -107,6 +175,8 @@ class CupsPrinterAdapter:
         if not match:
             raise RuntimeError(f"Could not parse CUPS job ID from lp output: {proc.stdout!r}")
         cups_job_id = match.group(1)
+        if on_job_submitted:
+            on_job_submitted(cups_job_id)
 
         total_pages = max(1, int(job.get("selected_pages_count", 1)) * int(job.get("copies", 1)))
         deadline = time.monotonic() + (timeout_seconds if timeout_seconds is not None else max(120, total_pages * 20))
@@ -115,42 +185,21 @@ class CupsPrinterAdapter:
             if time.monotonic() > deadline:
                 raise TimeoutError(f"CUPS job {cups_job_id} timed out (stuck in spooler)")
 
-            # Check if job appears in completed queue
-            comp = subprocess.run(
-                ["lpstat", "-W", "completed", "-o", self.printer_name],
-                capture_output=True,
-                text=True,
-            )
-            if cups_job_id in (comp.stdout or ""):
+            state = self.get_ipp_job_state(cups_job_id)
+            if state == "completed":
                 if on_progress:
                     on_progress(total_pages, total_pages)
                 return cups_job_id
 
-            # Check if job is still active/pending
-            active = subprocess.run(
-                ["lpstat", "-W", "not-completed", "-o", self.printer_name],
-                capture_output=True,
-                text=True,
-            )
-            active_out = active.stdout or ""
+            if state in ("canceled", "cancelled", "aborted", "stopped"):
+                raise RuntimeError(f"CUPS job {cups_job_id} ended with state: {state}")
 
-            # Check printer hardware health while waiting
             hw = self.get_status()
             if hw["status"] in ("error", "offline"):
                 raise RuntimeError(f"Printer fault during {cups_job_id}: {hw['statusMessage']}")
 
-            if cups_job_id not in active_out:
-                # Re-check completed once in case it finished between calls
-                comp2 = subprocess.run(
-                    ["lpstat", "-W", "completed", "-o", self.printer_name],
-                    capture_output=True,
-                    text=True,
-                )
-                if cups_job_id in (comp2.stdout or ""):
-                    if on_progress:
-                        on_progress(total_pages, total_pages)
-                    return cups_job_id
-                raise RuntimeError(f"CUPS job {cups_job_id} was cancelled or aborted before completion")
+            if state == "unknown":
+                raise RuntimeError(f"CUPS job {cups_job_id} disappeared from spooler without completing")
 
             if on_progress:
                 on_progress(0, total_pages)

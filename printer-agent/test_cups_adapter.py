@@ -36,13 +36,12 @@ class TestCupsPrinterAdapter(unittest.TestCase):
         self.assertEqual(cmd[-1], "/tmp/doc.pdf")
 
     @patch("cups_adapter.subprocess.run")
-    def test_print_pdf_waits_for_completed_state(self, mock_run):
+    def test_print_pdf_waits_for_ipp_completed_state(self, mock_run):
         mock_run.side_effect = [
             cp(0, "request id is HP_LaserJet-42 (1 file(s))\n"),  # lp
-            cp(0, ""),  # lpstat completed (not yet)
-            cp(0, "HP_LaserJet-42 user 1024 ...\n"),  # lpstat not-completed (still printing)
-            cp(0, "printer HP_LaserJet is idle.\n"),  # get_status
-            cp(0, "HP_LaserJet-42 user 1024 ...\n"),  # lpstat completed (now done!)
+            cp(0, "job-state (enum) = processing\n"),  # ipptool processing
+            cp(0, "printer HP_LaserJet is printing.\n"),  # get_status
+            cp(0, "job-state (enum) = completed\n"),  # ipptool completed
         ]
         progress_calls = []
         jid = self.adapter.print_pdf("/tmp/doc.pdf", self.job, on_progress=lambda p, t: progress_calls.append((p, t)))
@@ -50,23 +49,20 @@ class TestCupsPrinterAdapter(unittest.TestCase):
         self.assertEqual(progress_calls[-1], (6, 6))
 
     @patch("cups_adapter.subprocess.run")
-    def test_print_pdf_detects_cancelled_or_aborted_job(self, mock_run):
-        mock_run.side_effect = [
-            cp(0, "request id is HP_LaserJet-43 (1 file(s))\n"),
-            cp(0, ""),  # completed
-            cp(0, ""),  # not-completed (gone!)
-            cp(0, "printer HP_LaserJet is idle.\n"),  # get_status
-            cp(0, ""),  # completed re-check (still missing -> cancelled/aborted)
-        ]
-        with self.assertRaisesRegex(RuntimeError, "cancelled or aborted"):
-            self.adapter.print_pdf("/tmp/doc.pdf", self.job)
+    def test_print_pdf_fails_on_canceled_and_aborted_ipp_states(self, mock_run):
+        for bad_state in ("canceled", "aborted"):
+            mock_run.side_effect = [
+                cp(0, "request id is HP_LaserJet-43 (1 file(s))\n"),
+                cp(0, f"job-state (enum) = {bad_state}\n"),
+            ]
+            with self.assertRaisesRegex(RuntimeError, bad_state):
+                self.adapter.print_pdf("/tmp/doc.pdf", self.job)
 
     @patch("cups_adapter.subprocess.run")
-    def test_print_pdf_detects_paper_jam_and_timeout(self, mock_run):
+    def test_print_pdf_detects_paper_jam(self, mock_run):
         mock_run.side_effect = [
             cp(0, "request id is HP_LaserJet-44 (1 file(s))\n"),
-            cp(0, ""),
-            cp(0, "HP_LaserJet-44 user 1024\n"),
+            cp(0, "job-state (enum) = processing\n"),
             cp(0, "printer HP_LaserJet disabled - Paper jam detected\n"),
         ]
         with self.assertRaisesRegex(RuntimeError, "Paper jam"):
@@ -76,7 +72,7 @@ class TestCupsPrinterAdapter(unittest.TestCase):
     def test_print_pdf_times_out_when_stuck(self, mock_run):
         mock_run.side_effect = [
             cp(0, "request id is HP_LaserJet-45 (1 file(s))\n"),
-        ] + [cp(0, ""), cp(0, "HP_LaserJet-45\n"), cp(0, "printer HP_LaserJet is printing.\n")] * 10
+        ] + [cp(0, "job-state (enum) = processing\n"), cp(0, "printer HP_LaserJet is printing.\n")] * 10
 
         with self.assertRaises(TimeoutError):
             self.adapter.print_pdf("/tmp/doc.pdf", self.job, timeout_seconds=0.02)
