@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Demo Payment — printora.</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/icons/favicon.svg" />
+  <link rel="stylesheet" href="/css/tokens.css" />
+  <link rel="stylesheet" href="/css/reset.css" />
+  <link rel="stylesheet" href="/css/global.css" />
+  <link rel="stylesheet" href="/css/components.css" />
+  <link rel="stylesheet" href="/css/animations.css" />
+  <link rel="stylesheet" href="/css/responsive.css" />
+</head>
+<body>
+  <main class="mobile-shell page-enter stack-lg">
+    <header class="app-header">
+      <div class="app-header-left">
+        <button type="button" class="back-btn" onclick="history.back()" aria-label="Back">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+        </button>
+        <h1 style="font-size:1.2rem;font-weight:700;">Demo Payment</h1>
+      </div>
+      <span class="demo-pill">Synthetic</span>
+    </header>
+
+    <section class="mint-card stack-sm" style="text-align:center;">
+      <div style="font-size:0.875rem;color:var(--text-secondary);">Payable Amount (Demo Only)</div>
+      <div id="demo-amount" style="font-size:2rem;font-weight:800;color:var(--primary);">₹0.00</div>
+      <div id="demo-order-meta" style="font-size:0.9rem;color:var(--text-secondary);">Loading session...</div>
+      <div style="margin-top:4px;">
+        <span id="demo-status-badge" class="badge badge-warning">PENDING</span>
+      </div>
+    </section>
+
+    <section id="demo-actions" class="card stack-sm">
+      <p style="font-size:0.9rem;color:var(--text-secondary);">
+        This is a synthetic checkout for prototype testing. No real money is charged.
+      </p>
+      <button type="button" class="btn btn-primary btn-block" data-outcome="SUCCEEDED">Confirm Demo Payment</button>
+      <button type="button" class="btn btn-secondary btn-block" data-outcome="FAILED">Simulate Payment Failure</button>
+      <button type="button" class="btn btn-secondary btn-block" data-outcome="EXPIRED">Simulate Session Expiry</button>
+      <button type="button" class="btn btn-secondary btn-block" data-outcome="AMOUNT_MISMATCH">Simulate Amount Mismatch</button>
+    </section>
+
+    <section id="demo-done-card" class="card stack-md" style="display:none;text-align:center;">
+      <svg class="success-check" style="margin:0 auto;" viewBox="0 0 64 64" aria-hidden="true">
+        <circle cx="32" cy="32" r="28"></circle>
+        <path d="M20 33 L29 42 L45 24"></path>
+      </svg>
+      <h2 style="font-size:1.25rem;">Demo Payment Confirmed</h2>
+      <p style="color:var(--text-secondary);font-size:0.9375rem;">Your print job has been queued. You can return to the kiosk or track progress below.</p>
+      <a id="view-status-link" href="/" class="btn btn-primary btn-block">View Print Status</a>
+    </section>
+  </main>
+
+  <script type="module">
+    import { apiFetch } from '/js/api.js';
+    import { formatPaise, statusBadgeClass } from '/js/config.js';
+    import { notify } from '/js/notifications.js';
+
+    const params = new URLSearchParams(window.location.search);
+    const sessionId = params.get('session');
+    if (!sessionId) window.location.href = '/';
+
+    async function load() {
+      const { checkout } = await apiFetch(`/payments/checkout/${encodeURIComponent(sessionId)}`);
+      document.getElementById('demo-amount').textContent = formatPaise(checkout.amountPaise);
+      document.getElementById('demo-order-meta').textContent = `${checkout.orderCode} · ${checkout.documentName}`;
+      const badge = document.getElementById('demo-status-badge');
+      badge.textContent = checkout.status;
+      badge.className = `badge ${statusBadgeClass(checkout.status)}`;
+
+      if (checkout.status === 'SUCCEEDED') {
+        document.getElementById('demo-actions').style.display = 'none';
+        document.getElementById('demo-done-card').style.display = 'flex';
+      }
+    }
+
+    document.querySelectorAll('[data-outcome]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        try {
+          const res = await apiFetch(`/payments/checkout/${encodeURIComponent(sessionId)}/simulate`, {
+            method: 'POST',
+            body: { outcome: btn.dataset.outcome }
+          });
+          if (res.payment?.status === 'SUCCEEDED') {
+            document.getElementById('demo-actions').style.display = 'none';
+            document.getElementById('demo-done-card').style.display = 'flex';
+            if (res.job?.id) {
+              document.getElementById('view-status-link').href = `/status.html?jobId=${encodeURIComponent(res.job.id)}`;
+            }
+          } else {
+            notify('WARNING', `Payment ${res.payment?.status}`, res.payment?.failure_reason || 'Updated');
+            await load();
+          }
+        } catch (err) {
+          notify('ERROR', 'Checkout error', err.message);
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    });
+
+    load();
+  </script>
+</body>
+</html>

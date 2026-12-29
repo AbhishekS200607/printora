@@ -1,0 +1,19 @@
+@media print {
+  .topbar,
+  .no-print,
+  .toast-container,
+  .sticky-bottom-bar {
+    display: none !important;
+  }
+
+  body {
+    background: #FFFFFF;
+    color: #000000;
+    padding: 0;
+  }
+
+  .card {
+    border: 1px solid #CCCCCC;
+    box-shadow: none;
+  }
+}

@@ -1,0 +1,350 @@
+import { env } from '../config/env.js';
+import { repo } from '../repositories/store.repository.js';
+import { requireAdmin } from '../middleware/admin.js';
+import { queueService } from '../printing/queue.service.js';
+import { virtualSimulator } from '../printing/simulator.service.js';
+import { runCleanupPass } from '../workers/cleanup.worker.js';
+import { realtimeHub } from '../services/realtime.service.js';
+import { paymentReconciliationService } from '../payments/reconciliation.service.js';
+import { paymentService } from '../payments/payment.service.js';
+import { gmailObserverService } from '../payments/gmail-observer.service.js';
+import { verificationAdapter } from '../payments/verification.adapter.js';
+import { Errors } from '../utils/errors.js';
+import { sha256 } from '../utils/crypto.js';
+
+export async function adminRoutes(fastify) {
+  // All admin routes require explicit admin role
+  fastify.addHook('preHandler', async (request) => {
+    await requireAdmin(request);
+  });
+
+  // Database-driven dashboard metrics (never fabricated)
+  fastify.get('/api/admin/stats', async () => {
+    const [jobs, printers, payments] = await Promise.all([
+      repo.listPrintJobs({ limit: 500 }),
+      repo.listPrinters({ includeDisabled: true }),
+      repo.listPayments(500)
+    ]);
+
+    const totalJobs = jobs.length;
+    const completedJobs = jobs.filter((j) => j.status === 'COMPLETED').length;
+    const failedJobs = jobs.filter((j) => ['FAILED', 'REVIEW_REQUIRED'].includes(j.status)).length;
+    const activeQueueCount = jobs.filter((j) => ['QUEUED', 'ASSIGNED', 'PRINTING'].includes(j.status)).length;
+    const availablePrinters = printers.filter((p) => p.is_enabled && p.status === 'online').length;
+    const simulatedRevenuePaise = payments
+      .filter((p) => p.status === 'SUCCEEDED' && p.is_simulated)
+      .reduce((sum, p) => sum + p.amount_paise, 0);
+
+    return {
+      totalJobs,
+      completedJobs,
+      failedJobs,
+      activeQueueCount,
+      availablePrinters,
+      totalPrinters: printers.length,
+      simulatedRevenuePaise,
+      maintenanceMode: await repo.getSetting('maintenance_mode')
+    };
+  });
+
+  // Filtered, paginated, searchable jobs list
+  fastify.get('/api/admin/jobs', async (request) => {
+    const { status, printerId, search, fromDate, toDate, page = 1, pageSize = 20 } = request.query || {};
+    let jobs = await repo.listPrintJobs({ printerId, status, limit: 500 });
+
+    if (search) {
+      const q = String(search).toLowerCase();
+      jobs = jobs.filter((j) =>
+        j.order_code.toLowerCase().includes(q) ||
+        j.document_name.toLowerCase().includes(q)
+      );
+    }
+    if (fromDate) {
+      const fromMs = new Date(fromDate).getTime();
+      jobs = jobs.filter((j) => new Date(j.created_at).getTime() >= fromMs);
+    }
+    if (toDate) {
+      const toMs = new Date(toDate).getTime();
+      jobs = jobs.filter((j) => new Date(j.created_at).getTime() <= toMs);
+    }
+
+    const total = jobs.length;
+    const start = (Number(page) - 1) * Number(pageSize);
+    const items = jobs.slice(start, start + Number(pageSize));
+    return { items, total, page: Number(page), pageSize: Number(pageSize) };
+  });
+
+  // CSV Export of print jobs
+  fastify.get('/api/admin/jobs/export.csv', async (request, reply) => {
+    const jobs = await repo.listPrintJobs({ limit: 1000 });
+    const header = 'order_code,status,document_name,pages,copies,color_mode,paper_size,duplex,total_paise,created_at\n';
+    const rows = jobs.map((j) =>
+      [
+        j.order_code,
+        j.status,
+        `"${String(j.document_name).replace(/"/g, '""')}"`,
+        j.selected_pages_count,
+        j.copies,
+        j.color_mode,
+        j.paper_size,
+        j.duplex,
+        j.total_amount_paise,
+        j.created_at
+      ].join(',')
+    ).join('\n');
+
+    reply.header('Content-Type', 'text/csv; charset=utf-8');
+    reply.header('Content-Disposition', 'attachment; filename="printora-jobs.csv"');
+    return reply.send(header + rows);
+  });
+
+  // Resolve REVIEW_REQUIRED job
+  fastify.post('/api/admin/jobs/:jobId/resolve', async (request) => {
+    const actor = await requireAdmin(request);
+    const { resolution } = request.body || {}; // 'COMPLETED' | 'CANCELLED' | 'FAILED'
+    if (!['COMPLETED', 'CANCELLED', 'FAILED'].includes(resolution)) {
+      throw Errors.unsupportedOption('Resolution must be COMPLETED, CANCELLED, or FAILED.');
+    }
+    const job = await queueService.transitionState(request.params.jobId, resolution, {
+      actorType: 'admin',
+      actorId: actor.userId,
+      message: `Admin resolved review job as ${resolution}`
+    });
+    await repo.addAuditLog({
+      actor_type: 'admin',
+      actor_id: actor.userId,
+      action: 'job.resolve_review',
+      resource_type: 'print_job',
+      resource_id: job.id,
+      ip_hash: sha256(request.ip || ''),
+      details: { resolution }
+    });
+    return { job };
+  });
+
+  // Printers & Virtual Printer Simulator Controls
+  fastify.get('/api/admin/printers', async () => {
+    const printers = await repo.listPrinters({ includeDisabled: true });
+    return { printers };
+  });
+
+  fastify.post('/api/admin/printers/:printerId/control', async (request) => {
+    const actor = await requireAdmin(request);
+    const printer = await repo.getPrinterByIdOrCode(request.params.printerId);
+    if (!printer) throw Errors.notFound('Printer');
+
+    const { action } = request.body || {};
+    let updated = printer;
+
+    if (action === 'set_online') {
+      updated = await repo.updatePrinter(printer.id, { status: 'online', status_message: 'Ready to print', active_lease_job_id: null });
+    } else if (action === 'set_offline') {
+      updated = await repo.updatePrinter(printer.id, { status: 'offline', status_message: 'Taken offline by admin' });
+    } else if (action === 'refill_paper') {
+      updated = await repo.updatePrinter(printer.id, { paper_level: 100, status: 'online', status_message: 'Paper refilled' });
+    } else if (action === 'clear_jam') {
+      updated = await repo.updatePrinter(printer.id, { status: 'online', status_message: 'Jam cleared; ready', active_lease_job_id: null });
+    } else if (['paper_empty', 'paper_jam', 'connection_failure'].includes(action)) {
+      virtualSimulator.injectFault(printer.id, action);
+    }
+
+    await repo.addAuditLog({
+      actor_type: 'admin',
+      actor_id: actor.userId,
+      action: `printer.control.${action}`,
+      resource_type: 'printer',
+      resource_id: printer.id,
+      ip_hash: sha256(request.ip || '')
+    });
+
+    realtimeHub.broadcast('printer.updated', updated, { public: true });
+    return { printer: updated };
+  });
+
+  // Payments history
+  fastify.get('/api/admin/payments', async () => {
+    const payments = await repo.listPayments(200);
+    return { payments };
+  });
+
+  // Configurable UPI checkout settings
+  fastify.get('/api/admin/upi-config', async () => {
+    const config = await paymentReconciliationService.getUpiCheckoutConfig();
+    return { config };
+  });
+
+  fastify.put('/api/admin/upi-config', async (request) => {
+    const actor = await requireAdmin(request);
+    const config = await paymentReconciliationService.updateUpiCheckoutConfig(request.body || {}, actor.userId);
+    await repo.addAuditLog({
+      actor_type: 'admin',
+      actor_id: actor.userId,
+      action: 'upi_config.update',
+      resource_type: 'system_settings',
+      resource_id: 'upi_checkout_config',
+      details: { environment: config.environment, upiId: config.upiId }
+    });
+    return { config };
+  });
+
+  // Configurable payment settings
+  fastify.get('/api/admin/payment-settings', async () => {
+    const settings = await paymentReconciliationService.getPaymentSettings();
+    return { settings };
+  });
+
+  fastify.put('/api/admin/payment-settings', async (request) => {
+    const actor = await requireAdmin(request);
+    const settings = await paymentReconciliationService.updatePaymentSettings(request.body || {}, actor.userId);
+    await repo.addAuditLog({
+      actor_type: 'admin',
+      actor_id: actor.userId,
+      action: 'payment_settings.update',
+      resource_type: 'system_settings',
+      resource_id: 'payment_settings',
+      details: settings
+    });
+    return { settings };
+  });
+
+  // Synthetic transaction observation & reconciliation
+  fastify.get('/api/admin/reconciliation', async () => {
+    const transactions = await paymentReconciliationService.listSyntheticTransactions(150);
+    return { transactions };
+  });
+
+  fastify.post('/api/admin/reconciliation/observe', async (request) => {
+    const actor = await requireAdmin(request);
+    const { transactionId, observedAmountPaise, source, paymentSessionId } = request.body || {};
+    const result = await paymentReconciliationService.observeAndReconcile(
+      { transactionId, observedAmountPaise, source, paymentSessionId },
+      (evt) => paymentService.processPaymentEvent(evt)
+    );
+    await repo.addAuditLog({
+      actor_type: 'admin',
+      actor_id: actor.userId,
+      action: 'payment.reconcile_synthetic',
+      resource_type: 'synthetic_transaction',
+      resource_id: transactionId,
+      details: { reconciliationStatus: result.reconciliationStatus, observedAmountPaise }
+    });
+    return result;
+  });
+
+  // Gmail Test-Mailbox Observer (OAuth 2.0 + Gmail API) & Health Indicators
+  fastify.get('/api/admin/gmail/status', async () => {
+    const [token, settings, printers] = await Promise.all([
+      gmailObserverService.getTokenRecord(),
+      gmailObserverService.getGmailSettings(),
+      repo.listPrinters({ includeDisabled: false })
+    ]);
+    const onlinePrinters = printers.filter((p) => p.status === 'online').length;
+    return {
+      configured: Boolean(env.gmail.clientId && env.gmail.clientSecret),
+      connected: Boolean(token?.access_token),
+      mailboxEmail: token?.mailbox_email || null,
+      settings,
+      health: {
+        database: env.localDevMode ? 'local_mode' : 'connected',
+        gmailOAuth: token?.access_token ? 'connected' : (env.gmail.clientId ? 'ready' : 'not_configured'),
+        verification: verificationAdapter.getHealth(),
+        virtualPrintersOnline: onlinePrinters
+      }
+    };
+  });
+
+  fastify.put('/api/admin/gmail/settings', async (request) => {
+    const actor = await requireAdmin(request);
+    const settings = await gmailObserverService.updateGmailSettings(request.body || {}, actor.userId);
+    await repo.addAuditLog({
+      actor_type: 'admin',
+      actor_id: actor.userId,
+      action: 'gmail_settings.update',
+      resource_type: 'system_settings',
+      resource_id: 'gmail_observer_settings',
+      details: settings
+    });
+    return { settings };
+  });
+
+  fastify.get('/api/admin/gmail/auth-url', async (request) => {
+    const actor = await requireAdmin(request);
+    const url = gmailObserverService.getAuthorizationUrl(actor.userId);
+    return { url };
+  });
+
+  fastify.post('/api/admin/gmail/poll', async () => {
+    return gmailObserverService.pollTestMailbox((evt) => paymentService.processPaymentEvent(evt));
+  });
+
+  fastify.post('/api/admin/gmail/ingest-sample', async (request) => {
+    return gmailObserverService.ingestEmailMessage(request.body || {}, (evt) => paymentService.processPaymentEvent(evt));
+  });
+
+  fastify.get('/api/admin/gmail/observations', async () => {
+    const observations = await gmailObserverService.listObservations(150);
+    return { observations };
+  });
+
+  fastify.post('/api/admin/gmail/observations/:id/reconcile', async (request) => {
+    const actor = await requireAdmin(request);
+    const { decision = 'APPROVE', verificationNote = '' } = request.body || {};
+    const res = await gmailObserverService.reconcileObservation(
+      request.params.id,
+      { decision, adminId: actor.userId, verificationNote },
+      (evt) => paymentService.processPaymentEvent(evt)
+    );
+    await repo.addAuditLog({
+      actor_type: 'admin',
+      actor_id: actor.userId,
+      action: `gmail.reconcile.${decision.toLowerCase()}`,
+      resource_type: 'gmail_observation',
+      resource_id: request.params.id
+    });
+    return res;
+  });
+
+  // Pricing configuration
+  fastify.put('/api/admin/pricing', async (request) => {
+    const actor = await requireAdmin(request);
+    const { paperSize, colorMode, duplex, pricePerPagePaise, isActive = true } = request.body || {};
+    const rule = await repo.upsertPricingRule({
+      paper_size: paperSize,
+      color_mode: colorMode,
+      duplex: Boolean(duplex),
+      price_per_page_paise: Number(pricePerPagePaise),
+      is_active: Boolean(isActive),
+      updated_by: actor.userId
+    });
+    await repo.addAuditLog({
+      actor_type: 'admin',
+      actor_id: actor.userId,
+      action: 'pricing.update',
+      resource_type: 'pricing_rule',
+      resource_id: rule.id,
+      details: { paperSize, colorMode, duplex, pricePerPagePaise }
+    });
+    return { rule };
+  });
+
+  // Maintenance mode & settings
+  fastify.put('/api/admin/settings/maintenance', async (request) => {
+    const actor = await requireAdmin(request);
+    const { enabled, message = '' } = request.body || {};
+    const setting = await repo.setSetting('maintenance_mode', { enabled: Boolean(enabled), message }, actor.userId);
+    realtimeHub.broadcast('system.maintenance', setting.value, { public: true });
+    return { setting };
+  });
+
+  // Trigger manual document cleanup & report status
+  fastify.post('/api/admin/cleanup', async () => {
+    const result = await runCleanupPass();
+    return result;
+  });
+
+  // Audit logs
+  fastify.get('/api/admin/logs', async () => {
+    const logs = await repo.listAuditLogs(150);
+    return { logs };
+  });
+}

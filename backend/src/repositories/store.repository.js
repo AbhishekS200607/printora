@@ -1,0 +1,761 @@
+import { randomUUID } from 'node:crypto';
+import { env } from '../config/env.js';
+import { getSupabaseAdmin, localStore } from '../config/supabase.js';
+import { Errors } from '../utils/errors.js';
+
+/**
+ * Unified data access layer.
+ * Uses Supabase PostgreSQL + RPCs in production, and localStore in LOCAL_DEV_MODE / test.
+ */
+export const repo = {
+  // ---------- System Settings ----------
+  async getSetting(key) {
+    if (!env.localDevMode) {
+      const { data, error } = await getSupabaseAdmin()
+        .from('system_settings')
+        .select('*')
+        .eq('key', key)
+        .maybeSingle();
+      if (error) throw error;
+      return data?.value ?? null;
+    }
+    return localStore.system_settings.get(key)?.value ?? null;
+  },
+
+  async setSetting(key, value, updatedBy = null) {
+    const now = new Date().toISOString();
+    if (!env.localDevMode) {
+      const { data, error } = await getSupabaseAdmin()
+        .from('system_settings')
+        .upsert({ key, value, updated_by: updatedBy, updated_at: now })
+        .select()
+        .single();
+      if (error) throw error;
+      return data;
+    }
+    const existing = localStore.system_settings.get(key) || { key, description: '' };
+    const updated = { ...existing, value, updated_by: updatedBy, updated_at: now };
+    localStore.system_settings.set(key, updated);
+    return updated;
+  },
+
+  async getAllSettings() {
+    if (!env.localDevMode) {
+      const { data, error } = await getSupabaseAdmin().from('system_settings').select('*');
+      if (error) throw error;
+      return data;
+    }
+    return Array.from(localStore.system_settings.values());
+  },
+
+  // ---------- Rate Limiting (Atomic) ----------
+  async consumeRateLimit(bucketKey, limit, windowSeconds) {
+    if (!env.localDevMode) {
+      const { data, error } = await getSupabaseAdmin().rpc('consume_rate_limit', {
+        p_bucket_key: bucketKey,
+        p_limit: limit,
+        p_window_seconds: windowSeconds
+      });
+      if (error) throw error;
+      const row = Array.isArray(data) ? data[0] : data;
+      return {
+        allowed: Boolean(row.allowed),
+        remaining: Number(row.remaining),
+        resetAt: new Date(row.reset_at)
+      };
+    }
+
+    const nowMs = Date.now();
+    const existing = localStore.rate_limit_buckets.get(bucketKey);
+    let tokens = 1;
+    let expiresAtMs = nowMs + windowSeconds * 1000;
+
+    if (existing && existing.expiresAtMs > nowMs) {
+      tokens = existing.tokens + 1;
+      expiresAtMs = existing.expiresAtMs;
+    }
+
+    localStore.rate_limit_buckets.set(bucketKey, { tokens, expiresAtMs });
+    return {
+      allowed: tokens <= limit,
+      remaining: Math.max(0, limit - tokens),
+      resetAt: new Date(expiresAtMs)
+    };
+  },
+
+  // ---------- Guest Sessions ----------
+  async createGuestSession({ tokenHash, ipHash, userAgentHash, expiresAt }) {
+    const id = randomUUID();
+    const now = new Date().toISOString();
+    const record = {
+      id,
+      token_hash: tokenHash,
+      ip_hash: ipHash,
+      user_agent_hash: userAgentHash,
+      expires_at: expiresAt,
+      revoked_at: null,
+      created_at: now,
+      last_seen_at: now
+    };
+    if (!env.localDevMode) {
+      const { data, error } = await getSupabaseAdmin().from('guest_sessions').insert(record).select().single();
+      if (error) throw error;
+      return data;
+    }
+    localStore.guest_sessions.set(id, record);
+    return record;
+  },
+
+  async findGuestSessionByTokenHash(tokenHash) {
+    if (!env.localDevMode) {
+      const { data, error } = await getSupabaseAdmin()
+        .from('guest_sessions')
+        .select('*')
+        .eq('token_hash', tokenHash)
+        .is('revoked_at', null)
+        .gt('expires_at', new Date().toISOString())
+        .maybeSingle();
+      if (error) throw error;
+      return data;
+    }
+    const now = Date.now();
+    for (const session of localStore.guest_sessions.values()) {
+      if (
+        session.token_hash === tokenHash &&
+        !session.revoked_at &&
+        new Date(session.expires_at).getTime() > now
+      ) {
+        return session;
+      }
+    }
+    return null;
+  },
+
+  async revokeGuestSession(id) {
+    const now = new Date().toISOString();
+    if (!env.localDevMode) {
+      await getSupabaseAdmin().from('guest_sessions').update({ revoked_at: now }).eq('id', id);
+      return;
+    }
+    const s = localStore.guest_sessions.get(id);
+    if (s) s.revoked_at = now;
+  },
+
+  // ---------- Profiles & User Sessions ----------
+  async findProfileById(id) {
+    if (!env.localDevMode) {
+      const { data, error } = await getSupabaseAdmin().from('profiles').select('*').eq('id', id).maybeSingle();
+      if (error) throw error;
+      return data;
+    }
+    return localStore.profiles.get(id) || null;
+  },
+
+  async findProfileByEmail(email) {
+    const normalized = String(email).trim().toLowerCase();
+    if (!env.localDevMode) {
+      const { data, error } = await getSupabaseAdmin().from('profiles').select('*').eq('email', normalized).maybeSingle();
+      if (error) throw error;
+      return data;
+    }
+    for (const p of localStore.profiles.values()) {
+      if (p.email.toLowerCase() === normalized) return p;
+    }
+    return null;
+  },
+
+  async createLocalProfile({ id, email, passwordHash, fullName, role = 'user' }) {
+    const now = new Date().toISOString();
+    const record = {
+      id: id || randomUUID(),
+      email: email.trim().toLowerCase(),
+      password_hash: passwordHash,
+      full_name: fullName || '',
+      role,
+      default_color_mode: 'bw',
+      default_duplex: false,
+      default_paper_size: 'A4',
+      is_active: true,
+      created_at: now,
+      updated_at: now
+    };
+    localStore.profiles.set(record.id, record);
+    return record;
+  },
+
+  async updateProfile(id, updates) {
+    const allowed = {};
+    for (const k of ['full_name', 'default_color_mode', 'default_duplex', 'default_paper_size']) {
+      if (updates[k] !== undefined) allowed[k] = updates[k];
+    }
+    allowed.updated_at = new Date().toISOString();
+
+    if (!env.localDevMode) {
+      const { data, error } = await getSupabaseAdmin().from('profiles').update(allowed).eq('id', id).select().single();
+      if (error) throw error;
+      return data;
+    }
+    const p = localStore.profiles.get(id);
+    if (!p) throw Errors.notFound('Profile');
+    Object.assign(p, allowed);
+    return p;
+  },
+
+  // ---------- Printers & Capabilities ----------
+  async listPrinters({ includeDisabled = false } = {}) {
+    if (!env.localDevMode) {
+      let query = getSupabaseAdmin()
+        .from('printers')
+        .select('id, station_code, name, location, driver_type, status, status_message, paper_level, toner_level, pages_per_minute, active_lease_job_id, last_heartbeat_at, is_enabled, created_at, updated_at, printer_capabilities(*)');
+      if (!includeDisabled) query = query.eq('is_enabled', true);
+      const { data, error } = await query.order('station_code');
+      if (error) throw error;
+      return data.map((p) => ({
+        ...p,
+        capabilities: Array.isArray(p.printer_capabilities) ? p.printer_capabilities[0] : p.printer_capabilities
+      }));
+    }
+    return Array.from(localStore.printers.values())
+      .filter((p) => includeDisabled || p.is_enabled)
+      .map((p) => {
+        const { agent_token_hash, ...safePrinter } = p;
+        return {
+          ...safePrinter,
+          capabilities: localStore.printer_capabilities.get(p.id) || null
+        };
+      })
+      .sort((a, b) => a.station_code.localeCompare(b.station_code));
+  },
+
+  async getPrinterByIdOrCode(idOrCode) {
+    if (!env.localDevMode) {
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idOrCode);
+      const col = isUuid ? 'id' : 'station_code';
+      const { data, error } = await getSupabaseAdmin()
+        .from('printers')
+        .select('*, printer_capabilities(*)')
+        .eq(col, idOrCode)
+        .maybeSingle();
+      if (error) throw error;
+      if (!data) return null;
+      return {
+        ...data,
+        capabilities: Array.isArray(data.printer_capabilities) ? data.printer_capabilities[0] : data.printer_capabilities
+      };
+    }
+    for (const p of localStore.printers.values()) {
+      if (p.id === idOrCode || p.station_code.toUpperCase() === String(idOrCode).toUpperCase()) {
+        const { agent_token_hash, ...safePrinter } = p;
+        return {
+          ...safePrinter,
+          capabilities: localStore.printer_capabilities.get(p.id) || null
+        };
+      }
+    }
+    return null;
+  },
+
+  async getPrinterWithSecretById(id) {
+    if (!env.localDevMode) {
+      const { data, error } = await getSupabaseAdmin().from('printers').select('*').eq('id', id).maybeSingle();
+      if (error) throw error;
+      return data;
+    }
+    return localStore.printers.get(id) || null;
+  },
+
+  async updatePrinter(id, updates) {
+    const now = new Date().toISOString();
+    if (!env.localDevMode) {
+      const { data, error } = await getSupabaseAdmin()
+        .from('printers')
+        .update({ ...updates, updated_at: now })
+        .eq('id', id)
+        .select()
+        .single();
+      if (error) throw error;
+      return data;
+    }
+    const p = localStore.printers.get(id);
+    if (!p) throw Errors.notFound('Printer');
+    Object.assign(p, updates, { updated_at: now });
+    const { agent_token_hash, ...safe } = p;
+    return safe;
+  },
+
+  // ---------- Pricing Rules ----------
+  async listPricingRules() {
+    if (!env.localDevMode) {
+      const { data, error } = await getSupabaseAdmin().from('pricing_rules').select('*').order('paper_size');
+      if (error) throw error;
+      return data;
+    }
+    return [...localStore.pricing_rules];
+  },
+
+  async upsertPricingRule({ paper_size, color_mode, duplex, price_per_page_paise, duplex_discount_paise = 0, is_active = true, updated_by = null }) {
+    const now = new Date().toISOString();
+    if (!env.localDevMode) {
+      const { data, error } = await getSupabaseAdmin()
+        .from('pricing_rules')
+        .upsert({ paper_size, color_mode, duplex, price_per_page_paise, duplex_discount_paise, is_active, updated_by, updated_at: now }, { onConflict: 'paper_size,color_mode,duplex' })
+        .select()
+        .single();
+      if (error) throw error;
+      return data;
+    }
+    const existing = localStore.pricing_rules.find(
+      (r) => r.paper_size === paper_size && r.color_mode === color_mode && r.duplex === Boolean(duplex)
+    );
+    if (existing) {
+      Object.assign(existing, { price_per_page_paise, duplex_discount_paise, is_active, updated_by, updated_at: now });
+      return existing;
+    }
+    const created = { id: randomUUID(), paper_size, color_mode, duplex: Boolean(duplex), price_per_page_paise, duplex_discount_paise, is_active, updated_by, updated_at: now };
+    localStore.pricing_rules.push(created);
+    return created;
+  },
+
+  // ---------- Print Files ----------
+  async createPrintFile(fileRecord) {
+    const record = { id: randomUUID(), created_at: new Date().toISOString(), status: 'STORED', deleted_at: null, ...fileRecord };
+    if (!env.localDevMode) {
+      const { data, error } = await getSupabaseAdmin().from('print_files').insert(record).select().single();
+      if (error) throw error;
+      return data;
+    }
+    localStore.print_files.set(record.id, record);
+    return record;
+  },
+
+  async getPrintFileById(id) {
+    if (!env.localDevMode) {
+      const { data, error } = await getSupabaseAdmin().from('print_files').select('*').eq('id', id).maybeSingle();
+      if (error) throw error;
+      return data;
+    }
+    return localStore.print_files.get(id) || null;
+  },
+
+  async getPrintFileByJobId(jobId) {
+    if (!env.localDevMode) {
+      const { data, error } = await getSupabaseAdmin().from('print_files').select('*').eq('job_id', jobId).maybeSingle();
+      if (error) throw error;
+      return data;
+    }
+    for (const f of localStore.print_files.values()) {
+      if (f.job_id === jobId) return f;
+    }
+    return null;
+  },
+
+  async updatePrintFile(id, updates) {
+    if (!env.localDevMode) {
+      const { data, error } = await getSupabaseAdmin().from('print_files').update(updates).eq('id', id).select().single();
+      if (error) throw error;
+      return data;
+    }
+    const f = localStore.print_files.get(id);
+    if (!f) return null;
+    Object.assign(f, updates);
+    return f;
+  },
+
+  async listExpiredPrintFiles(nowIso) {
+    if (!env.localDevMode) {
+      const { data, error } = await getSupabaseAdmin()
+        .from('print_files')
+        .select('*')
+        .eq('status', 'STORED')
+        .lt('delete_after', nowIso);
+      if (error) throw error;
+      return data;
+    }
+    const nowMs = new Date(nowIso).getTime();
+    return Array.from(localStore.print_files.values()).filter(
+      (f) => f.status === 'STORED' && new Date(f.delete_after).getTime() < nowMs
+    );
+  },
+
+  // ---------- Print Jobs ----------
+  async createPrintJob(jobRecord) {
+    const now = new Date().toISOString();
+    const record = {
+      id: randomUUID(),
+      pages_printed: 0,
+      queue_position: null,
+      estimated_wait_seconds: 0,
+      failure_reason: null,
+      lease_token: null,
+      queued_at: null,
+      started_at: null,
+      completed_at: null,
+      created_at: now,
+      updated_at: now,
+      ...jobRecord
+    };
+    if (!env.localDevMode) {
+      const { data, error } = await getSupabaseAdmin().from('print_jobs').insert(record).select().single();
+      if (error) throw error;
+      return data;
+    }
+    if (record.idempotency_key) {
+      for (const existing of localStore.print_jobs.values()) {
+        if (existing.idempotency_key === record.idempotency_key) {
+          return existing;
+        }
+      }
+    }
+    localStore.print_jobs.set(record.id, record);
+    return record;
+  },
+
+  async getPrintJobById(id) {
+    if (!env.localDevMode) {
+      const { data, error } = await getSupabaseAdmin().from('print_jobs').select('*').eq('id', id).maybeSingle();
+      if (error) throw error;
+      return data;
+    }
+    return localStore.print_jobs.get(id) || null;
+  },
+
+  async getPrintJobByIdempotencyKey(key) {
+    if (!key) return null;
+    if (!env.localDevMode) {
+      const { data, error } = await getSupabaseAdmin().from('print_jobs').select('*').eq('idempotency_key', key).maybeSingle();
+      if (error) throw error;
+      return data;
+    }
+    for (const j of localStore.print_jobs.values()) {
+      if (j.idempotency_key === key) return j;
+    }
+    return null;
+  },
+
+  async updatePrintJob(id, updates) {
+    const now = new Date().toISOString();
+    if (!env.localDevMode) {
+      const { data, error } = await getSupabaseAdmin()
+        .from('print_jobs')
+        .update({ ...updates, updated_at: now })
+        .eq('id', id)
+        .select()
+        .single();
+      if (error) throw error;
+      return data;
+    }
+    const j = localStore.print_jobs.get(id);
+    if (!j) throw Errors.notFound('Print job');
+    Object.assign(j, updates, { updated_at: now });
+    return j;
+  },
+
+  async listPrintJobs(filters = {}) {
+    if (!env.localDevMode) {
+      let q = getSupabaseAdmin().from('print_jobs').select('*');
+      if (filters.userId) q = q.eq('user_id', filters.userId);
+      if (filters.guestSessionId) q = q.eq('guest_session_id', filters.guestSessionId);
+      if (filters.printerId) q = q.eq('printer_id', filters.printerId);
+      if (filters.status) q = q.eq('status', filters.status);
+      const { data, error } = await q.order('created_at', { ascending: false }).limit(filters.limit || 100);
+      if (error) throw error;
+      return data;
+    }
+    let items = Array.from(localStore.print_jobs.values());
+    if (filters.userId) items = items.filter((j) => j.user_id === filters.userId);
+    if (filters.guestSessionId) items = items.filter((j) => j.guest_session_id === filters.guestSessionId);
+    if (filters.printerId) items = items.filter((j) => j.printer_id === filters.printerId);
+    if (filters.status) items = items.filter((j) => j.status === filters.status);
+    items.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+    return items.slice(0, filters.limit || 100);
+  },
+
+  async getQueuedJobsForPrinter(printerId) {
+    if (!env.localDevMode) {
+      const { data, error } = await getSupabaseAdmin()
+        .from('print_jobs')
+        .select('*')
+        .eq('printer_id', printerId)
+        .in('status', ['QUEUED', 'ASSIGNED', 'PRINTING'])
+        .order('queued_at', { ascending: true });
+      if (error) throw error;
+      return data;
+    }
+    return Array.from(localStore.print_jobs.values())
+      .filter((j) => j.printer_id === printerId && ['QUEUED', 'ASSIGNED', 'PRINTING'].includes(j.status))
+      .sort((a, b) => new Date(a.queued_at || a.created_at) - new Date(b.queued_at || b.created_at));
+  },
+
+  async claimNextPrintJob(printerId, leaseToken, leaseSeconds = 60) {
+    if (!env.localDevMode) {
+      const { data, error } = await getSupabaseAdmin().rpc('claim_next_print_job', {
+        p_printer_id: printerId,
+        p_lease_token: leaseToken,
+        p_lease_seconds: leaseSeconds
+      });
+      if (error) throw error;
+      return Array.isArray(data) && data.length > 0 ? data[0] : null;
+    }
+
+    const printer = localStore.printers.get(printerId);
+    if (!printer || !printer.is_enabled) return null;
+    if (printer.active_lease_job_id && printer.lease_expires_at && new Date(printer.lease_expires_at).getTime() > Date.now()) {
+      return null;
+    }
+
+    const queued = Array.from(localStore.print_jobs.values())
+      .filter((j) => j.printer_id === printerId && j.status === 'QUEUED')
+      .sort((a, b) => new Date(a.queued_at || a.created_at) - new Date(b.queued_at || b.created_at));
+
+    if (queued.length === 0) return null;
+    const job = queued[0];
+    const now = new Date().toISOString();
+
+    job.status = 'ASSIGNED';
+    job.lease_token = leaseToken;
+    job.updated_at = now;
+
+    printer.active_lease_job_id = job.id;
+    printer.lease_expires_at = new Date(Date.now() + leaseSeconds * 1000).toISOString();
+    printer.status = 'busy';
+    printer.updated_at = now;
+
+    await this.addJobEvent({
+      job_id: job.id,
+      from_status: 'QUEUED',
+      to_status: 'ASSIGNED',
+      actor_type: 'printer_agent',
+      actor_id: printerId,
+      message: 'Job claimed atomically by printer agent'
+    });
+
+    return job;
+  },
+
+  async addJobEvent(event) {
+    const record = { id: randomUUID(), metadata: {}, created_at: new Date().toISOString(), ...event };
+    if (!env.localDevMode) {
+      const { error } = await getSupabaseAdmin().from('print_job_events').insert(record);
+      if (error) throw error;
+      return record;
+    }
+    localStore.print_job_events.push(record);
+    return record;
+  },
+
+  async listJobEvents(jobId) {
+    if (!env.localDevMode) {
+      const { data, error } = await getSupabaseAdmin()
+        .from('print_job_events')
+        .select('*')
+        .eq('job_id', jobId)
+        .order('created_at', { ascending: true });
+      if (error) throw error;
+      return data;
+    }
+    return localStore.print_job_events.filter((e) => e.job_id === jobId);
+  },
+
+  // ---------- Payments & Receipts ----------
+  async createPayment(paymentRecord) {
+    const now = new Date().toISOString();
+    const record = {
+      id: randomUUID(),
+      provider_reference: null,
+      confirmed_at: null,
+      failure_reason: null,
+      created_at: now,
+      updated_at: now,
+      ...paymentRecord
+    };
+    if (!env.localDevMode) {
+      const { data, error } = await getSupabaseAdmin().from('payments').insert(record).select().single();
+      if (error) throw error;
+      return data;
+    }
+    localStore.payments.set(record.id, record);
+    return record;
+  },
+
+  async getPaymentBySessionId(paymentSessionId) {
+    if (!env.localDevMode) {
+      const { data, error } = await getSupabaseAdmin()
+        .from('payments')
+        .select('*')
+        .eq('payment_session_id', paymentSessionId)
+        .maybeSingle();
+      if (error) throw error;
+      return data;
+    }
+    for (const p of localStore.payments.values()) {
+      if (p.payment_session_id === paymentSessionId) return p;
+    }
+    return null;
+  },
+
+  async getPaymentByJobId(jobId) {
+    if (!env.localDevMode) {
+      const { data, error } = await getSupabaseAdmin()
+        .from('payments')
+        .select('*')
+        .eq('job_id', jobId)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (error) throw error;
+      return data;
+    }
+    const matches = Array.from(localStore.payments.values())
+      .filter((p) => p.job_id === jobId)
+      .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+    return matches[0] || null;
+  },
+
+  async updatePayment(id, updates) {
+    const now = new Date().toISOString();
+    if (!env.localDevMode) {
+      const { data, error } = await getSupabaseAdmin()
+        .from('payments')
+        .update({ ...updates, updated_at: now })
+        .eq('id', id)
+        .select()
+        .single();
+      if (error) throw error;
+      return data;
+    }
+    const p = localStore.payments.get(id);
+    if (!p) throw Errors.notFound('Payment');
+    Object.assign(p, updates, { updated_at: now });
+    return p;
+  },
+
+  async listPayments(limit = 100) {
+    if (!env.localDevMode) {
+      const { data, error } = await getSupabaseAdmin()
+        .from('payments')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(limit);
+      if (error) throw error;
+      return data;
+    }
+    return Array.from(localStore.payments.values())
+      .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+      .slice(0, limit);
+  },
+
+  async recordPaymentEventIdempotent({ payment_id, event_id, event_type, amount_paise, status, payload }) {
+    if (!env.localDevMode) {
+      const { data: existing } = await getSupabaseAdmin()
+        .from('payment_events')
+        .select('*')
+        .eq('event_id', event_id)
+        .maybeSingle();
+      if (existing) return { duplicate: true, event: existing };
+
+      const { data, error } = await getSupabaseAdmin()
+        .from('payment_events')
+        .insert({ payment_id, event_id, event_type, amount_paise, status, payload })
+        .select()
+        .single();
+      if (error) {
+        if (error.code === '23505') return { duplicate: true, event: null };
+        throw error;
+      }
+      return { duplicate: false, event: data };
+    }
+
+    if (localStore.payment_events.has(event_id)) {
+      return { duplicate: true, event: localStore.payment_events.get(event_id) };
+    }
+    const record = {
+      id: randomUUID(),
+      payment_id,
+      event_id,
+      event_type,
+      amount_paise,
+      status,
+      payload: payload || {},
+      processed_at: new Date().toISOString()
+    };
+    localStore.payment_events.set(event_id, record);
+    return { duplicate: false, event: record };
+  },
+
+  async createReceipt(receiptRecord) {
+    const record = { id: randomUUID(), issued_at: new Date().toISOString(), ...receiptRecord };
+    if (!env.localDevMode) {
+      const { data, error } = await getSupabaseAdmin().from('receipts').insert(record).select().single();
+      if (error) throw error;
+      return data;
+    }
+    for (const r of localStore.receipts.values()) {
+      if (r.job_id === record.job_id) return r;
+    }
+    localStore.receipts.set(record.id, record);
+    return record;
+  },
+
+  async getReceiptByJobId(jobId) {
+    if (!env.localDevMode) {
+      const { data, error } = await getSupabaseAdmin().from('receipts').select('*').eq('job_id', jobId).maybeSingle();
+      if (error) throw error;
+      return data;
+    }
+    for (const r of localStore.receipts.values()) {
+      if (r.job_id === jobId) return r;
+    }
+    return null;
+  },
+
+  // ---------- Notifications & Audit Logs ----------
+  async createNotification(notif) {
+    const record = { id: randomUUID(), is_read: false, created_at: new Date().toISOString(), ...notif };
+    if (!env.localDevMode) {
+      const { data, error } = await getSupabaseAdmin().from('notifications').insert(record).select().single();
+      if (error) throw error;
+      return data;
+    }
+    localStore.notifications.unshift(record);
+    return record;
+  },
+
+  async listNotifications({ userId, guestSessionId, limit = 50 }) {
+    if (!env.localDevMode) {
+      let q = getSupabaseAdmin().from('notifications').select('*');
+      if (userId) q = q.eq('user_id', userId);
+      else if (guestSessionId) q = q.eq('guest_session_id', guestSessionId);
+      else return [];
+      const { data, error } = await q.order('created_at', { ascending: false }).limit(limit);
+      if (error) throw error;
+      return data;
+    }
+    return localStore.notifications
+      .filter((n) => (userId && n.user_id === userId) || (guestSessionId && n.guest_session_id === guestSessionId))
+      .slice(0, limit);
+  },
+
+  async addAuditLog(entry) {
+    const record = { id: randomUUID(), status: 'success', details: {}, created_at: new Date().toISOString(), ...entry };
+    if (!env.localDevMode) {
+      await getSupabaseAdmin().from('audit_logs').insert(record);
+      return record;
+    }
+    localStore.audit_logs.unshift(record);
+    if (localStore.audit_logs.length > 1000) localStore.audit_logs.length = 1000;
+    return record;
+  },
+
+  async listAuditLogs(limit = 100) {
+    if (!env.localDevMode) {
+      const { data, error } = await getSupabaseAdmin()
+        .from('audit_logs')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(limit);
+      if (error) throw error;
+      return data;
+    }
+    return localStore.audit_logs.slice(0, limit);
+  }
+};

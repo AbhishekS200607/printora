@@ -1,0 +1,60 @@
+import { apiFetch } from '../api.js';
+import { escapeHtml } from '../auth.js';
+import { statusBadgeClass } from '../config.js';
+import { notify } from '../notifications.js';
+import { subscribeRealtime } from '../realtime.js';
+import { requireAdminPage } from './dashboard.js';
+
+export async function initAdminPrinters() {
+  const session = await requireAdminPage();
+  if (!session) return;
+
+  const listEl = document.getElementById('admin-printers-list');
+
+  async function loadPrinters() {
+    const { printers } = await apiFetch('/admin/printers');
+    listEl.innerHTML = printers.map((p) => {
+      const stationUrl = `${window.location.origin}/?station=${encodeURIComponent(p.station_code)}`;
+      const qrImgUrl = `https://api.qrserver.com/v1/create-qr-code/?size=120x120&data=${encodeURIComponent(stationUrl)}`;
+      return `
+        <article class="card stack-md">
+          <div class="row-between" style="flex-wrap:wrap;">
+            <div>
+              <strong>${escapeHtml(p.station_code)} — ${escapeHtml(p.name)}</strong>
+              <div style="font-size:0.875rem;color:var(--text-secondary);">${escapeHtml(p.location)} • Paper: ${p.paper_level}% • Toner: ${p.toner_level}%</div>
+            </div>
+            <span class="badge ${statusBadgeClass(p.status)}">${escapeHtml(p.status.toUpperCase())}</span>
+          </div>
+          <div class="row-wrap" style="align-items:center;">
+            <img src="${qrImgUrl}" alt="QR for ${escapeHtml(p.station_code)}" width="84" height="84" style="border:1px solid var(--border);border-radius:8px;" />
+            <div class="stack-sm" style="flex:1;">
+              <div style="font-size:0.8rem;color:var(--text-secondary);">QR Target: <code>${escapeHtml(stationUrl)}</code></div>
+              <div class="row-wrap">
+                <button class="btn btn-secondary" data-pid="${p.id}" data-act="set_online">Set Online</button>
+                <button class="btn btn-secondary" data-pid="${p.id}" data-act="set_offline">Set Offline</button>
+                <button class="btn btn-secondary" data-pid="${p.id}" data-act="refill_paper">Refill Paper</button>
+                <button class="btn btn-secondary" data-pid="${p.id}" data-act="clear_jam">Clear Jam</button>
+                <button class="btn btn-danger" data-pid="${p.id}" data-act="paper_jam">Inject Jam</button>
+                <button class="btn btn-danger" data-pid="${p.id}" data-act="paper_empty">Inject Paper Empty</button>
+              </div>
+            </div>
+          </div>
+        </article>
+      `;
+    }).join('');
+
+    listEl.querySelectorAll('[data-act]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        await apiFetch(`/admin/printers/${btn.dataset.pid}/control`, {
+          method: 'POST',
+          body: { action: btn.dataset.act }
+        });
+        notify('SUCCESS', 'Printer updated', `Action "${btn.dataset.act}" applied.`);
+        await loadPrinters();
+      });
+    });
+  }
+
+  await loadPrinters();
+  subscribeRealtime({ 'printer.updated': loadPrinters }, loadPrinters);
+}

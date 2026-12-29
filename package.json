@@ -1,0 +1,21 @@
+{
+  "name": "printora",
+  "version": "1.0.0",
+  "description": "Printora — Printing, Simplified. Self-Service Printing System with Virtual Printer Simulator and Modular Payments",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "npm --prefix backend run dev",
+    "start": "npm --prefix backend run start",
+    "test": "npm --prefix backend test",
+    "test:unit": "npm --prefix backend run test:unit",
+    "test:integration": "npm --prefix backend run test:integration",
+    "install:all": "npm --prefix backend install"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "devDependencies": {
+    "supabase": "^3.8.0"
+  }
+}

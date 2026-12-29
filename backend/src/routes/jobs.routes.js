@@ -1,0 +1,238 @@
+import { env } from '../config/env.js';
+import { repo } from '../repositories/store.repository.js';
+import { validatePdfBuffer, parseAndValidatePageRange } from '../services/pdf.service.js';
+import { validateCapabilities, calculatePrintPrice } from '../services/pricing.service.js';
+import { storageService } from '../services/storage.service.js';
+import { queueService } from '../printing/queue.service.js';
+import { requireActor, assertJobOwnership } from '../middleware/auth.js';
+import { createRateLimiter } from '../middleware/rate-limit.js';
+import { Errors } from '../utils/errors.js';
+import { generateOrderCode, randomToken } from '../utils/crypto.js';
+import { paymentReconciliationService } from '../payments/reconciliation.service.js';
+
+export async function jobsRoutes(fastify) {
+  const uploadLimiter = createRateLimiter({
+    name: 'upload',
+    limit: env.rateLimits.uploadPerMin,
+    windowSeconds: 60,
+    keyType: 'session'
+  });
+
+  const orderLimiter = createRateLimiter({
+    name: 'order_create',
+    limit: env.rateLimits.orderPerMin,
+    windowSeconds: 60,
+    keyType: 'session'
+  });
+
+  // Upload & validate PDF into private ephemeral storage
+  fastify.post('/api/files/upload', {
+    preHandler: [async (req) => { await requireActor(req); }, uploadLimiter]
+  }, async (request) => {
+    const actor = await requireActor(request);
+    const maintenance = await repo.getSetting('maintenance_mode');
+    if (maintenance?.enabled) {
+      throw Errors.maintenanceMode(maintenance.message || 'Maintenance mode is active.');
+    }
+
+    const filePart = await request.file();
+    if (!filePart) {
+      throw Errors.invalidPdf('No PDF file was provided.');
+    }
+
+    const buffer = await filePart.toBuffer();
+    const maxMb = Number((await repo.getSetting('max_pdf_size_mb')) ?? env.maxPdfSizeMb);
+    const validated = await validatePdfBuffer(buffer, maxMb);
+
+    const ttlMinutes = Number((await repo.getSetting('temp_file_ttl_minutes')) ?? env.tempFileTtlMinutes);
+    const deleteAfter = new Date(Date.now() + ttlMinutes * 60 * 1000).toISOString();
+    const ownerFolder = actor.userId || actor.sessionId;
+    const storagePath = `temp/${ownerFolder}/${randomToken(12)}.pdf`;
+
+    await storageService.uploadTempPdf(storagePath, buffer);
+
+    const printFile = await repo.createPrintFile({
+      job_id: null,
+      user_id: actor.userId,
+      guest_session_id: actor.sessionId,
+      storage_bucket: env.supabaseStorageBucket,
+      storage_path: storagePath,
+      original_filename: (filePart.filename || 'document.pdf').slice(0, 120),
+      mime_type: 'application/pdf',
+      file_size_bytes: validated.fileSizeBytes,
+      sha256_hash: validated.sha256Hash,
+      page_count: validated.pageCount,
+      delete_after: deleteAfter
+    });
+
+    return {
+      fileId: printFile.id,
+      filename: printFile.original_filename,
+      pageCount: printFile.page_count,
+      fileSizeBytes: printFile.file_size_bytes,
+      expiresAt: printFile.delete_after
+    };
+  });
+
+  // Short-lived authorized file download (for printer agent / local dev)
+  fastify.get('/api/files/signed/:token', async (request, reply) => {
+    const buffer = storageService.getLocalSignedFile(request.params.token);
+    if (!buffer) {
+      throw Errors.notFound('Signed download token expired or invalid');
+    }
+    reply.header('Content-Type', 'application/pdf');
+    reply.header('Cache-Control', 'no-store');
+    return reply.send(buffer);
+  });
+
+  // Create validated print job order
+  fastify.post('/api/jobs', {
+    preHandler: [async (req) => { await requireActor(req); }, orderLimiter]
+  }, async (request) => {
+    const actor = await requireActor(request);
+    const maintenance = await repo.getSetting('maintenance_mode');
+    if (maintenance?.enabled) {
+      throw Errors.maintenanceMode(maintenance.message || 'Maintenance mode is active.');
+    }
+
+    const {
+      fileId,
+      printerId,
+      pageRange = 'all',
+      copies = 1,
+      colorMode = 'bw',
+      paperSize = 'A4',
+      duplex = false,
+      idempotencyKey
+    } = request.body || {};
+
+    if (idempotencyKey) {
+      const existing = await repo.getPrintJobByIdempotencyKey(idempotencyKey);
+      if (existing) {
+        assertJobOwnership(actor, existing);
+        return { job: existing };
+      }
+    }
+
+    const printFile = await repo.getPrintFileById(fileId);
+    if (!printFile || printFile.status !== 'STORED') {
+      throw Errors.notFound('Uploaded PDF file');
+    }
+    if (
+      (actor.userId && printFile.user_id !== actor.userId) ||
+      (actor.sessionId && printFile.guest_session_id !== actor.sessionId)
+    ) {
+      throw Errors.forbidden('You do not own this uploaded file.');
+    }
+
+    const printer = await repo.getPrinterByIdOrCode(printerId);
+    if (!printer || !printer.is_enabled) {
+      throw Errors.notFound('Printer station');
+    }
+    if (printer.status === 'offline' || printer.status === 'error' || printer.status === 'maintenance') {
+      throw Errors.printerUnavailable(`Printer "${printer.name}" is currently ${printer.status}.`);
+    }
+
+    const parsedRange = parseAndValidatePageRange(pageRange, printFile.page_count);
+    const copiesInt = Number(copies);
+    validateCapabilities(printer.capabilities, {
+      colorMode,
+      duplex: Boolean(duplex),
+      paperSize,
+      copies: copiesInt,
+      selectedPagesCount: parsedRange.count
+    });
+
+    const pricingRules = await repo.listPricingRules();
+    const price = calculatePrintPrice(pricingRules, {
+      paperSize,
+      colorMode,
+      duplex: Boolean(duplex),
+      selectedPagesCount: parsedRange.count,
+      copies: copiesInt
+    });
+
+    const orderExpiresAt = new Date(Date.now() + env.paymentSessionTtlMinutes * 60 * 1000).toISOString();
+    const job = await repo.createPrintJob({
+      order_code: generateOrderCode(),
+      printer_id: printer.id,
+      user_id: actor.userId,
+      guest_session_id: actor.sessionId,
+      status: 'VALIDATED',
+      document_name: printFile.original_filename,
+      total_pdf_pages: printFile.page_count,
+      page_range: parsedRange.normalized,
+      selected_pages_count: parsedRange.count,
+      copies: copiesInt,
+      color_mode: colorMode,
+      paper_size: paperSize,
+      duplex: Boolean(duplex),
+      unit_price_paise: price.unitPricePaise,
+      total_amount_paise: price.totalAmountPaise,
+      idempotency_key: idempotencyKey || null,
+      expires_at: orderExpiresAt
+    });
+
+    await repo.updatePrintFile(printFile.id, { job_id: job.id });
+    await repo.addJobEvent({
+      job_id: job.id,
+      from_status: 'DRAFT',
+      to_status: 'VALIDATED',
+      actor_type: actor.type,
+      actor_id: actor.userId || actor.sessionId,
+      message: 'Print job validated against printer capabilities and pricing rules'
+    });
+
+    return { job };
+  });
+
+  // List jobs for current user or guest session
+  fastify.get('/api/jobs', async (request) => {
+    const actor = await requireActor(request);
+    const jobs = await repo.listPrintJobs(
+      actor.userId ? { userId: actor.userId } : { guestSessionId: actor.sessionId }
+    );
+    return { jobs };
+  });
+
+  // Get single job details, events, payment & receipt
+  fastify.get('/api/jobs/:jobId', async (request) => {
+    const actor = await requireActor(request);
+    const job = await repo.getPrintJobById(request.params.jobId);
+    if (!job) throw Errors.notFound('Print job');
+    assertJobOwnership(actor, job);
+
+    const [printer, events, payment, receipt, upiConfig] = await Promise.all([
+      repo.getPrinterByIdOrCode(job.printer_id),
+      repo.listJobEvents(job.id),
+      repo.getPaymentByJobId(job.id),
+      repo.getReceiptByJobId(job.id),
+      paymentReconciliationService.getUpiCheckoutConfig()
+    ]);
+
+    return {
+      job,
+      printer,
+      events,
+      payment,
+      receipt,
+      upiConfig: {
+        recipientName: upiConfig.recipientName,
+        upiId: upiConfig.upiId,
+        environment: upiConfig.environment,
+        upiUri: upiConfig.environment === 'live' ? paymentReconciliationService.buildUpiDeepLink({ config: upiConfig, job }) : null
+      }
+    };
+  });
+
+  // Cancel job if permitted
+  fastify.post('/api/jobs/:jobId/cancel', async (request) => {
+    const actor = await requireActor(request);
+    const job = await repo.getPrintJobById(request.params.jobId);
+    if (!job) throw Errors.notFound('Print job');
+    assertJobOwnership(actor, job);
+
+    const updated = await queueService.cancelJob(job, actor);
+    return { job: updated };
+  });
+}

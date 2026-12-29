@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Print Status — printora.</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/icons/favicon.svg" />
+  <link rel="stylesheet" href="/css/tokens.css" />
+  <link rel="stylesheet" href="/css/reset.css" />
+  <link rel="stylesheet" href="/css/global.css" />
+  <link rel="stylesheet" href="/css/components.css" />
+  <link rel="stylesheet" href="/css/animations.css" />
+  <link rel="stylesheet" href="/css/responsive.css" />
+  <link rel="stylesheet" href="/css/print.css" />
+</head>
+<body>
+  <main class="mobile-shell page-enter stack-lg">
+    <header class="app-header no-print">
+      <div class="app-header-left">
+        <a href="/" class="back-btn" aria-label="Back to home">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+        </a>
+        <h1 style="font-size:1.2rem;font-weight:700;">Print status</h1>
+      </div>
+    </header>
+
+    <section id="status-hero" class="stack-sm" style="align-items:center;text-align:center;padding:8px 0;"></section>
+
+    <section id="status-timeline" class="timeline" aria-label="Print progress timeline"></section>
+
+    <div id="pages-progress-row" class="row-wrap" style="color:var(--text-secondary);font-size:0.95rem;"></div>
+
+    <section id="collect-card" class="mint-card" style="display:none;align-items:center;gap:14px;"></section>
+
+    <section id="receipt-card" class="card stack-sm" style="display:none;"></section>
+
+    <footer id="status-actions" class="stack-sm no-print"></footer>
+  </main>
+
+  <script type="module">
+    import { initStatusPage } from '/js/queue.js';
+    initStatusPage();
+  </script>
+</body>
+</html>

@@ -1,0 +1,183 @@
+import { apiFetch, ensureGuestOrUserSession } from './api.js';
+import { escapeHtml } from './auth.js';
+import { formatPaise, formatDuration, statusBadgeClass } from './config.js';
+import { subscribeRealtime } from './realtime.js';
+import { initOfflineBanner, notify } from './notifications.js';
+import { showModal } from './components/modal.js';
+
+function formatTime(iso) {
+  if (!iso) return '';
+  return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+function renderCircularProgressSvg(pct) {
+  const r = 34;
+  const circ = 2 * Math.PI * r;
+  const offset = circ - (Math.max(0, Math.min(100, pct)) / 100) * circ;
+  return `
+    <svg width="84" height="84" viewBox="0 0 84 84" aria-hidden="true">
+      <circle cx="42" cy="42" r="${r}" fill="none" stroke="var(--surface-muted)" stroke-width="6"></circle>
+      <circle cx="42" cy="42" r="${r}" fill="none" stroke="var(--primary)" stroke-width="6"
+              stroke-linecap="round" stroke-dasharray="${circ}" stroke-dashoffset="${offset}"
+              transform="rotate(-90 42 42)" style="transition:stroke-dashoffset 220ms ease;"></circle>
+      <text x="42" y="47" text-anchor="middle" font-size="15" font-weight="700" fill="var(--text)">${Math.round(pct)}%</text>
+    </svg>
+  `;
+}
+
+export async function initStatusPage() {
+  initOfflineBanner();
+  await ensureGuestOrUserSession();
+
+  const params = new URLSearchParams(window.location.search);
+  const jobId = params.get('jobId');
+  if (!jobId) {
+    window.location.href = '/';
+    return;
+  }
+
+  const heroEl = document.getElementById('status-hero');
+  const timelineEl = document.getElementById('status-timeline');
+  const pagesRowEl = document.getElementById('pages-progress-row');
+  const collectCardEl = document.getElementById('collect-card');
+  const actionsEl = document.getElementById('status-actions');
+  const receiptEl = document.getElementById('receipt-card');
+
+  async function loadStatus() {
+    const data = await apiFetch(`/jobs/${jobId}`);
+    const { job, printer, events, payment, receipt } = data;
+    const totalPages = job.selected_pages_count * job.copies;
+    const pct = totalPages > 0 ? Math.round((job.pages_printed / totalPages) * 100) : 0;
+    const canCancel = ['DRAFT', 'VALIDATED', 'AWAITING_PAYMENT', 'QUEUED'].includes(job.status);
+
+    // Hero Section
+    if (job.status === 'COMPLETED') {
+      heroEl.innerHTML = `
+        <svg class="success-check" viewBox="0 0 64 64" aria-hidden="true">
+          <circle cx="32" cy="32" r="28"></circle>
+          <path d="M20 33 L29 42 L45 24"></path>
+        </svg>
+        <h2 style="font-size:1.45rem;font-weight:800;letter-spacing:-0.02em;">Printing complete</h2>
+        <p style="color:var(--text-secondary);font-size:0.9375rem;">Order #${escapeHtml(job.order_code)}</p>
+      `;
+    } else if (['FAILED', 'REVIEW_REQUIRED', 'CANCELLED', 'EXPIRED'].includes(job.status)) {
+      heroEl.innerHTML = `
+        <span class="badge ${statusBadgeClass(job.status)}" style="font-size:0.95rem;padding:8px 16px;">${escapeHtml(job.status)}</span>
+        <h2 style="font-size:1.3rem;font-weight:700;">Order #${escapeHtml(job.order_code)}</h2>
+        <p style="color:var(--error);font-size:0.9rem;">${escapeHtml(job.failure_reason || 'This print job did not complete.')}</p>
+      `;
+    } else {
+      const subText = job.status === 'QUEUED'
+        ? `Queue #${job.queue_position || 1} · Est. wait ${formatDuration(job.estimated_wait_seconds)}`
+        : 'Virtual printer is processing your document...';
+      heroEl.innerHTML = `
+        ${renderCircularProgressSvg(pct)}
+        <h2 style="font-size:1.35rem;font-weight:800;">${job.status === 'PRINTING' ? 'Printing...' : 'Queued for print'}</h2>
+        <p style="color:var(--text-secondary);font-size:0.9375rem;">Order #${escapeHtml(job.order_code)} · ${subText}</p>
+      `;
+    }
+
+    // 3-step Reference Timeline
+    const paidAt = payment?.confirmed_at || events.find((e) => e.to_status === 'QUEUED')?.created_at;
+    const printingAt = job.started_at || events.find((e) => e.to_status === 'PRINTING')?.created_at;
+    const completedAt = job.completed_at || events.find((e) => e.to_status === 'COMPLETED')?.created_at;
+
+    const paidLabel = receipt?.summary_json?.statusLabel === 'Payment observed — demo mode'
+      ? 'Payment observed — demo mode'
+      : 'Payment confirmed';
+    const steps = [
+      { label: paidLabel, done: Boolean(paidAt), time: formatTime(paidAt) },
+      { label: 'Printing', done: Boolean(printingAt) || job.status === 'COMPLETED', time: formatTime(printingAt) },
+      { label: 'Completed', done: job.status === 'COMPLETED', time: formatTime(completedAt) }
+    ];
+
+    timelineEl.innerHTML = steps.map((s) => `
+      <div class="timeline-item">
+        <div class="timeline-left">
+          <span class="timeline-dot ${s.done ? '' : 'pending'}">${s.done ? '✓' : '•'}</span>
+          <span style="font-weight:${s.done ? '600' : '400'};color:${s.done ? 'var(--text)' : 'var(--text-secondary)'};">${s.label}</span>
+        </div>
+        <span style="font-size:0.875rem;color:var(--text-secondary);font-variant-numeric:tabular-nums;">${s.time || '—'}</span>
+      </div>
+    `).join('');
+
+    pagesRowEl.innerHTML = `
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--text-secondary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+      <span>${job.status === 'COMPLETED' ? totalPages : job.pages_printed} of ${totalPages} pages</span>
+    `;
+
+    // Collect your document mint card
+    if (job.status === 'COMPLETED') {
+      collectCardEl.style.display = 'flex';
+      collectCardEl.innerHTML = `
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;">
+          <polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/>
+        </svg>
+        <div>
+          <strong style="color:var(--primary);display:block;">Collect your document</strong>
+          <span style="font-size:0.875rem;color:var(--text-secondary);">Your printout is ready at ${escapeHtml(printer?.name || '')} (${escapeHtml(printer?.location || '')}).</span>
+        </div>
+      `;
+    } else {
+      collectCardEl.style.display = 'none';
+    }
+
+    // Actions
+    actionsEl.innerHTML = `
+      <a href="/" class="btn btn-primary btn-block">Done</a>
+      <div class="row-wrap" style="justify-content:center;">
+        ${receipt ? `<button type="button" id="print-receipt-btn" class="btn btn-ghost">Print Receipt</button>` : ''}
+        ${canCancel ? `<button type="button" id="cancel-job-btn" class="btn btn-ghost" style="color:var(--error);">Cancel Job</button>` : ''}
+      </div>
+    `;
+
+    document.getElementById('print-receipt-btn')?.addEventListener('click', () => window.print());
+    document.getElementById('cancel-job-btn')?.addEventListener('click', async () => {
+      const ok = await showModal({
+        title: 'Cancel Print Job?',
+        bodyHtml: 'Your temporary PDF will be permanently deleted.',
+        confirmText: 'Yes, Cancel',
+        danger: true
+      });
+      if (!ok) return;
+      try {
+        await apiFetch(`/jobs/${job.id}/cancel`, { method: 'POST' });
+        notify('SUCCESS', 'Job cancelled', 'Temporary PDF deleted.');
+        await loadStatus();
+      } catch (err) {
+        notify('ERROR', 'Cancel failed', err.message);
+      }
+    });
+
+    if (receipt) {
+      receiptEl.style.display = 'flex';
+      receiptEl.innerHTML = `
+        <div class="row-between">
+          <div>
+            <span class="brand-wordmark" style="font-size:1.1rem;">printora<span class="brand-wordmark-dot">.</span></span>
+            <span class="brand-tagline" style="margin-left:6px;">Printing, Simplified.</span>
+          </div>
+          <span class="demo-pill" style="font-size:0.75rem;padding:2px 10px;">${escapeHtml(receipt.summary_json?.statusLabel || (receipt.is_simulated ? 'Demo' : 'Paid'))}</span>
+        </div>
+        <div class="row-between" style="font-size:0.875rem;">
+          <strong>Receipt ${escapeHtml(receipt.receipt_number)}</strong>
+          <strong>${formatPaise(receipt.amount_paise)}</strong>
+        </div>
+        <div class="row-between" style="font-size:0.85rem;color:var(--text-secondary);">
+          <span>${escapeHtml(job.document_name)}</span>
+          <span>${new Date(receipt.issued_at).toLocaleString()}</span>
+        </div>
+      `;
+    }
+  }
+
+  await loadStatus();
+  subscribeRealtime(
+    {
+      'job.updated': (j) => { if (j.id === jobId) loadStatus(); },
+      'job.progress': (p) => { if (p.jobId === jobId) loadStatus(); },
+      'queue.updated': loadStatus
+    },
+    loadStatus
+  );
+}

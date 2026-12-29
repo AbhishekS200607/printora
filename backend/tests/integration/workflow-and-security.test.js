@@ -1,0 +1,264 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { PDFDocument } from 'pdf-lib';
+import { buildApp } from '../../src/app.js';
+import { resetLocalStore, localStore } from '../../src/config/supabase.js';
+import { virtualSimulator } from '../../src/printing/simulator.service.js';
+import { runCleanupPass } from '../../src/workers/cleanup.worker.js';
+
+async function createPdfBuffer(pages = 2) {
+  const doc = await PDFDocument.create();
+  for (let i = 0; i < pages; i++) doc.addPage([595, 842]);
+  return Buffer.from(await doc.save());
+}
+
+function buildMultipart(filename, buffer) {
+  const boundary = '----SmartPrintTestBoundary77';
+  const head = Buffer.from(
+    `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${filename}"\r\nContent-Type: application/pdf\r\n\r\n`
+  );
+  const tail = Buffer.from(`\r\n--${boundary}--\r\n`);
+  return {
+    boundary,
+    payload: Buffer.concat([head, buffer, tail])
+  };
+}
+
+function extractCookie(res, name) {
+  const raw = res.headers['set-cookie'];
+  const list = Array.isArray(raw) ? raw : raw ? [raw] : [];
+  for (const c of list) {
+    if (c.startsWith(`${name}=`)) return c.split(';')[0];
+  }
+  return '';
+}
+
+test('End-to-end guest upload -> payment -> virtual print -> receipt -> PDF auto-deletion', async () => {
+  process.env.NODE_ENV = 'test';
+  resetLocalStore();
+  const app = await buildApp();
+
+  // 1. Guest session
+  const guestRes = await app.inject({ method: 'POST', url: '/api/auth/guest' });
+  assert.equal(guestRes.statusCode, 200);
+  const guestCookie = extractCookie(guestRes, 'sp_guest_session');
+  assert.ok(guestCookie);
+
+  // 2. Upload PDF
+  const pdfBuf = await createPdfBuffer(2);
+  const mp = buildMultipart('lecture.pdf', pdfBuf);
+  const uploadRes = await app.inject({
+    method: 'POST',
+    url: '/api/files/upload',
+    headers: {
+      cookie: guestCookie,
+      'content-type': `multipart/form-data; boundary=${mp.boundary}`
+    },
+    payload: mp.payload
+  });
+  assert.equal(uploadRes.statusCode, 200);
+  const uploaded = uploadRes.json();
+  assert.equal(uploaded.pageCount, 2);
+
+  // 3. Create job
+  const jobRes = await app.inject({
+    method: 'POST',
+    url: '/api/jobs',
+    headers: { cookie: guestCookie },
+    payload: {
+      fileId: uploaded.fileId,
+      printerId: 'LIB-01',
+      pageRange: 'all',
+      copies: 1,
+      colorMode: 'bw',
+      paperSize: 'A4',
+      duplex: false
+    }
+  });
+  assert.equal(jobRes.statusCode, 200);
+  const { job } = jobRes.json();
+  assert.equal(job.total_amount_paise, 400);
+
+  // 4. Create payment session & simulate duplicate event idempotency
+  const paySessRes = await app.inject({
+    method: 'POST',
+    url: '/api/payments/sessions',
+    headers: { cookie: guestCookie },
+    payload: { jobId: job.id }
+  });
+  assert.equal(paySessRes.statusCode, 200);
+  const { payment } = paySessRes.json();
+
+  const simRes = await app.inject({
+    method: 'POST',
+    url: `/api/payments/sessions/${payment.payment_session_id}/simulate`,
+    headers: { cookie: guestCookie },
+    payload: { outcome: 'DUPLICATE' }
+  });
+  assert.equal(simRes.statusCode, 200);
+  assert.equal(simRes.json().duplicate, true);
+  assert.equal(simRes.json().payment.status, 'SUCCEEDED');
+
+  // 5. Run virtual printer simulator tick & wait for completion
+  await virtualSimulator.tick();
+  await new Promise((r) => setTimeout(r, 150));
+
+  const statusRes = await app.inject({
+    method: 'GET',
+    url: `/api/jobs/${job.id}`,
+    headers: { cookie: guestCookie }
+  });
+  assert.equal(statusRes.statusCode, 200);
+  const finalData = statusRes.json();
+  assert.equal(finalData.job.status, 'COMPLETED');
+  assert.ok(finalData.receipt?.receipt_number);
+
+  // Verify temporary PDF was automatically deleted
+  const fileRecord = localStore.print_files.get(uploaded.fileId);
+  assert.equal(fileRecord.status, 'DELETED');
+  assert.equal(localStore.file_blobs.size, 0);
+
+  await app.close();
+});
+
+test('Security: cross-session isolation, admin RBAC, amount mismatch, and hardware fault review', async () => {
+  process.env.NODE_ENV = 'test';
+  resetLocalStore();
+  const app = await buildApp();
+
+  // Guest A creates order
+  const gA = await app.inject({ method: 'POST', url: '/api/auth/guest', remoteAddress: '10.0.0.1' });
+  const cookieA = extractCookie(gA, 'sp_guest_session');
+
+  const gB = await app.inject({ method: 'POST', url: '/api/auth/guest', remoteAddress: '10.0.0.2' });
+  const cookieB = extractCookie(gB, 'sp_guest_session');
+
+  const mp = buildMultipart('secret.pdf', await createPdfBuffer(1));
+  const upA = await app.inject({
+    method: 'POST',
+    url: '/api/files/upload',
+    headers: { cookie: cookieA, 'content-type': `multipart/form-data; boundary=${mp.boundary}` },
+    payload: mp.payload
+  });
+  const jobA = (await app.inject({
+    method: 'POST',
+    url: '/api/jobs',
+    headers: { cookie: cookieA },
+    payload: { fileId: upA.json().fileId, printerId: 'LIB-01' }
+  })).json().job;
+
+  // Guest B cannot read Guest A's job
+  const crossRead = await app.inject({
+    method: 'GET',
+    url: `/api/jobs/${jobA.id}`,
+    headers: { cookie: cookieB }
+  });
+  assert.equal(crossRead.statusCode, 403);
+
+  // Guest cannot access admin stats
+  const adminDenied = await app.inject({
+    method: 'GET',
+    url: '/api/admin/stats',
+    headers: { cookie: cookieA }
+  });
+  assert.equal(adminDenied.statusCode, 403);
+
+  // Amount mismatch flags job as REVIEW_REQUIRED
+  const pay = (await app.inject({
+    method: 'POST',
+    url: '/api/payments/sessions',
+    headers: { cookie: cookieA },
+    payload: { jobId: jobA.id }
+  })).json().payment;
+
+  const mismatch = await app.inject({
+    method: 'POST',
+    url: `/api/payments/sessions/${pay.payment_session_id}/simulate`,
+    headers: { cookie: cookieA },
+    payload: { outcome: 'AMOUNT_MISMATCH' }
+  });
+  assert.equal(mismatch.json().payment.status, 'AMOUNT_MISMATCH');
+  assert.equal(mismatch.json().job.status, 'REVIEW_REQUIRED');
+
+  // Cleanup worker deletes expired files
+  const fileRec = localStore.print_files.get(upA.json().fileId);
+  fileRec.delete_after = new Date(Date.now() - 1000).toISOString();
+  const cleanup = await runCleanupPass();
+  assert.equal(cleanup.deletedCount, 1);
+
+  await app.close();
+});
+
+test('Cross-device Demo Checkout QR flow works without guest cookie and prevents duplicate confirmation', async () => {
+  process.env.NODE_ENV = 'test';
+  resetLocalStore();
+  const app = await buildApp();
+
+  const gRes = await app.inject({ method: 'POST', url: '/api/auth/guest' });
+  const cookie = extractCookie(gRes, 'sp_guest_session');
+
+  const mp = buildMultipart('assignment.pdf', await createPdfBuffer(5));
+  const up = await app.inject({
+    method: 'POST',
+    url: '/api/files/upload',
+    headers: { cookie, 'content-type': `multipart/form-data; boundary=${mp.boundary}` },
+    payload: mp.payload
+  });
+  const job = (await app.inject({
+    method: 'POST',
+    url: '/api/jobs',
+    headers: { cookie },
+    payload: { fileId: up.json().fileId, printerId: 'LIB-01', pageRange: 'all', copies: 1 }
+  })).json().job;
+
+  const payment = (await app.inject({
+    method: 'POST',
+    url: '/api/payments/sessions',
+    headers: { cookie },
+    payload: { jobId: job.id }
+  })).json().payment;
+
+  // Second device (no cookie) looks up demo checkout & confirms
+  const lookup = await app.inject({
+    method: 'GET',
+    url: `/api/payments/checkout/${payment.payment_session_id}`
+  });
+  assert.equal(lookup.statusCode, 200);
+  assert.equal(lookup.json().checkout.amountPaise, 1000);
+
+  const confirm1 = await app.inject({
+    method: 'POST',
+    url: `/api/payments/checkout/${payment.payment_session_id}/simulate`,
+    payload: { outcome: 'SUCCEEDED' }
+  });
+  assert.equal(confirm1.statusCode, 200);
+  assert.equal(confirm1.json().payment.status, 'SUCCEEDED');
+  assert.equal(confirm1.json().duplicate, false);
+
+  // Second confirmation is idempotent (duplicate: true)
+  const confirm2 = await app.inject({
+    method: 'POST',
+    url: `/api/payments/checkout/${payment.payment_session_id}/simulate`,
+    payload: { outcome: 'SUCCEEDED' }
+  });
+  assert.equal(confirm2.statusCode, 200);
+  assert.equal(confirm2.json().duplicate, true);
+
+  await app.close();
+});
+
+test('Rate limiting returns 429 with Retry-After when exceeded', async () => {
+  process.env.NODE_ENV = 'test';
+  resetLocalStore();
+  const app = await buildApp();
+
+  // Guest creation limit is 10/hour per IP
+  let lastRes;
+  for (let i = 0; i < 11; i++) {
+    lastRes = await app.inject({ method: 'POST', url: '/api/auth/guest', remoteAddress: '192.168.1.99' });
+  }
+  assert.equal(lastRes.statusCode, 429);
+  assert.ok(lastRes.headers['retry-after']);
+
+  await app.close();
+});

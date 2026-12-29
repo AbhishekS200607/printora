@@ -1,0 +1,64 @@
+import { CONFIG } from './config.js';
+
+export class ApiClientError extends Error {
+  constructor({ code, message, requestId, retryable, status }) {
+    super(message || 'Request failed');
+    this.code = code || 'API_ERROR';
+    this.requestId = requestId || '';
+    this.retryable = Boolean(retryable);
+    this.status = status || 500;
+  }
+}
+
+export async function apiFetch(path, options = {}) {
+  const url = path.startsWith('http') ? path : `${CONFIG.API_BASE}${path}`;
+  const headers = { ...(options.headers || {}) };
+
+  if (options.body && !(options.body instanceof FormData) && !headers['Content-Type']) {
+    headers['Content-Type'] = 'application/json';
+  }
+
+  let response;
+  try {
+    response = await fetch(url, {
+      credentials: 'include',
+      ...options,
+      headers,
+      body: options.body && !(options.body instanceof FormData) && typeof options.body !== 'string'
+        ? JSON.stringify(options.body)
+        : options.body
+    });
+  } catch {
+    throw new ApiClientError({
+      code: 'NETWORK_UNAVAILABLE',
+      message: 'Network connection lost. Please check your internet and retry.',
+      retryable: true,
+      status: 0
+    });
+  }
+
+  const contentType = response.headers.get('content-type') || '';
+  const data = contentType.includes('application/json') ? await response.json() : await response.text();
+
+  if (!response.ok) {
+    const errPayload = data?.error || {};
+    throw new ApiClientError({
+      code: errPayload.code || 'HTTP_ERROR',
+      message: errPayload.message || `Request failed with status ${response.status}`,
+      requestId: errPayload.requestId || '',
+      retryable: errPayload.retryable ?? response.status >= 500,
+      status: response.status
+    });
+  }
+
+  return data;
+}
+
+export async function ensureGuestOrUserSession() {
+  const me = await apiFetch('/auth/me');
+  if (me.mode === 'anonymous') {
+    await apiFetch('/auth/guest', { method: 'POST' });
+    return apiFetch('/auth/me');
+  }
+  return me;
+}

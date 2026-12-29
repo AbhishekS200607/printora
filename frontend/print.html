@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Print Settings — printora.</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/icons/favicon.svg" />
+  <link rel="stylesheet" href="/css/tokens.css" />
+  <link rel="stylesheet" href="/css/reset.css" />
+  <link rel="stylesheet" href="/css/global.css" />
+  <link rel="stylesheet" href="/css/components.css" />
+  <link rel="stylesheet" href="/css/animations.css" />
+  <link rel="stylesheet" href="/css/responsive.css" />
+</head>
+<body>
+  <main class="desktop-split page-enter stack-md">
+    <header class="app-header">
+      <div class="app-header-left">
+        <a href="/" class="back-btn" aria-label="Back to upload">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+        </a>
+        <h1 style="font-size:1.2rem;font-weight:700;">Print settings</h1>
+      </div>
+      <span id="station-badge" class="badge badge-neutral">...</span>
+    </header>
+
+    <div class="print-layout">
+      <!-- Interactive PDF Preview -->
+      <section class="preview-stage" aria-label="PDF Page Preview">
+        <div class="preview-nav-row">
+          <button id="prev-page-btn" type="button" class="preview-arrow-btn" aria-label="Previous page">‹</button>
+          <div class="pdf-canvas-wrap">
+            <canvas id="pdf-canvas"></canvas>
+          </div>
+          <button id="next-page-btn" type="button" class="preview-arrow-btn" aria-label="Next page">›</button>
+        </div>
+        <div id="page-indicator" class="preview-page-pill">1 of 1</div>
+      </section>
+
+      <!-- Settings & Slide-to-Confirm -->
+      <section class="card stack-md" style="border-radius:var(--radius-xl);">
+        <div class="file-row">
+          <div class="pdf-badge-icon">PDF</div>
+          <div style="min-width:0;flex:1;">
+            <div id="file-name-label" style="font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">document.pdf</div>
+            <div id="file-meta-label" style="font-size:0.85rem;color:var(--text-secondary);">0 pages</div>
+          </div>
+          <a href="/" class="btn btn-ghost" style="min-height:34px;font-size:0.85rem;">Change</a>
+        </div>
+
+        <!-- Pages -->
+        <div class="stack-sm">
+          <div class="setting-row">
+            <label class="setting-label" for="pages-mode-select">Pages</label>
+            <select id="pages-mode-select" class="select-compact">
+              <option value="all">All pages</option>
+              <option value="1">First page only</option>
+              <option value="custom">Custom range</option>
+            </select>
+          </div>
+          <div id="custom-range-wrap" class="stack-sm" style="display:none;">
+            <input id="page-range-input" class="input" type="text" value="all" placeholder="e.g. 1-3, 5" aria-label="Custom page range" />
+            <div id="page-range-error" class="field-error"></div>
+          </div>
+        </div>
+
+        <!-- Copies -->
+        <div class="setting-row">
+          <span class="setting-label">Copies</span>
+          <div class="stepper">
+            <button id="copies-minus" type="button" class="stepper-btn" aria-label="Decrease copies">−</button>
+            <span id="copies-val" class="stepper-val">1</span>
+            <button id="copies-plus" type="button" class="stepper-btn" aria-label="Increase copies">+</button>
+          </div>
+        </div>
+
+        <!-- Colour -->
+        <div class="setting-row">
+          <span class="setting-label">Colour</span>
+          <div id="color-segments" class="capsule-group" role="group" aria-label="Color mode"></div>
+        </div>
+
+        <!-- Sides -->
+        <div class="setting-row">
+          <span class="setting-label">Sides</span>
+          <div id="duplex-segments" class="capsule-group" role="group" aria-label="Print sides"></div>
+        </div>
+
+        <!-- Paper Size (shown if multiple supported) -->
+        <div id="paper-row" class="setting-row" style="display:none;">
+          <label class="setting-label" for="paper-select">Paper</label>
+          <select id="paper-select" class="select-compact"></select>
+        </div>
+
+        <hr style="border:none;border-top:1px solid var(--border);margin:2px 0;" />
+
+        <div class="row-between" style="font-size:1.05rem;">
+          <span id="summary-line" style="font-weight:700;">0 pages · ₹0.00</span>
+          <span id="unit-rate-label" style="font-size:0.85rem;color:var(--text-secondary);"></span>
+        </div>
+
+        <div id="slider-confirm-wrap"></div>
+      </section>
+    </div>
+  </main>
+
+  <script type="module">
+    import { apiFetch, ensureGuestOrUserSession } from '/js/api.js';
+    import { formatPaise } from '/js/config.js';
+    import { initOfflineBanner, notify } from '/js/notifications.js';
+    import { getLocalPdf } from '/js/storage.js';
+    import { openPdfFromArrayBuffer, renderPdfPageToCanvas } from '/js/pdf.js';
+    import { countPagesInRange, computeClientPrice } from '/js/pricing.js';
+    import { mountSliderConfirm } from '/js/components/slider-confirm.js';
+
+    initOfflineBanner();
+    const session = await ensureGuestOrUserSession();
+
+    const params = new URLSearchParams(window.location.search);
+    const stationCode = params.get('station') || localStorage.getItem('sp_station_code') || 'LIB-01';
+    const fileId = params.get('fileId');
+
+    if (!fileId) {
+      window.location.href = `/?station=${encodeURIComponent(stationCode)}`;
+    }
+
+    const storedMeta = JSON.parse(sessionStorage.getItem('sp_last_file') || 'null');
+    const localPdf = await getLocalPdf(fileId);
+
+    if (!localPdf && !storedMeta) {
+      window.location.href = `/?station=${encodeURIComponent(stationCode)}`;
+    }
+
+    let printer = null;
+    let pricingRules = [];
+    let pdfDoc = null;
+    let currentPage = 1;
+    let totalPdfPages = storedMeta?.pageCount || 1;
+    const idempotencyKey = `job_${fileId}_${Date.now()}`;
+
+    const prefs = session?.user?.preferences || {};
+    const state = {
+      colorMode: prefs.defaultColorMode || 'bw',
+      duplex: Boolean(prefs.defaultDuplex),
+      paperSize: prefs.defaultPaperSize || 'A4',
+      copies: 1,
+      pageRange: 'all'
+    };
+
+    async function init() {
+      const [{ printer: p }, { rules }] = await Promise.all([
+        apiFetch(`/printers/${encodeURIComponent(stationCode)}`),
+        apiFetch('/pricing')
+      ]);
+      printer = p;
+      pricingRules = rules;
+
+      document.getElementById('station-badge').textContent = `${p.station_code} · ${p.status}`;
+
+      if (localPdf) {
+        pdfDoc = await openPdfFromArrayBuffer(localPdf.buffer);
+        totalPdfPages = pdfDoc.numPages;
+        document.getElementById('file-name-label').textContent = localPdf.name;
+        const sizeMb = (localPdf.size / (1024 * 1024)).toFixed(1);
+        document.getElementById('file-meta-label').textContent = `${totalPdfPages} pages · ${sizeMb} MB`;
+        await renderPage();
+      } else if (storedMeta) {
+        document.getElementById('file-name-label').textContent = storedMeta.filename;
+        document.getElementById('file-meta-label').textContent = `${storedMeta.pageCount} pages`;
+      }
+
+      const cap = p.capabilities;
+      // Color capsule
+      const colorOpts = [];
+      if (cap.supports_bw) colorOpts.push({ val: 'bw', label: 'B&W' });
+      if (cap.supports_color) colorOpts.push({ val: 'color', label: 'Colour' });
+      if (!colorOpts.some((o) => o.val === state.colorMode)) state.colorMode = colorOpts[0].val;
+
+      const colorGroup = document.getElementById('color-segments');
+      colorGroup.innerHTML = colorOpts.map((o) => `
+        <button type="button" class="capsule-btn" data-color="${o.val}" aria-pressed="${state.colorMode === o.val}">${o.label}</button>
+      `).join('');
+      colorGroup.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
+        state.colorMode = b.dataset.color;
+        colorGroup.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+        updateSummary();
+      }));
+
+      // Sides capsule
+      const duplexOpts = [{ val: false, label: 'Single-sided' }];
+      if (cap.supports_duplex) duplexOpts.push({ val: true, label: 'Duplex' });
+      if (!cap.supports_duplex) state.duplex = false;
+
+      const duplexGroup = document.getElementById('duplex-segments');
+      duplexGroup.innerHTML = duplexOpts.map((o) => `
+        <button type="button" class="capsule-btn" data-duplex="${o.val}" aria-pressed="${String(state.duplex) === String(o.val)}">${o.label}</button>
+      `).join('');
+      duplexGroup.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
+        state.duplex = b.dataset.duplex === 'true';
+        duplexGroup.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+        updateSummary();
+      }));
+
+      // Paper sizes
+      const paperSel = document.getElementById('paper-select');
+      paperSel.innerHTML = cap.supported_paper_sizes.map((s) => `<option value="${s}">${s}</option>`).join('');
+      if (!cap.supported_paper_sizes.includes(state.paperSize)) state.paperSize = cap.supported_paper_sizes[0];
+      paperSel.value = state.paperSize;
+      if (cap.supported_paper_sizes.length > 1) {
+        document.getElementById('paper-row').style.display = 'flex';
+      }
+      paperSel.addEventListener('change', () => { state.paperSize = paperSel.value; updateSummary(); });
+
+      // Copies stepper
+      document.getElementById('copies-minus').addEventListener('click', () => {
+        if (state.copies > 1) {
+          state.copies--;
+          document.getElementById('copies-val').textContent = String(state.copies);
+          updateSummary();
+        }
+      });
+      document.getElementById('copies-plus').addEventListener('click', () => {
+        if (state.copies < cap.max_copies) {
+          state.copies++;
+          document.getElementById('copies-val').textContent = String(state.copies);
+          updateSummary();
+        }
+      });
+
+      // Page range dropdown
+      const modeSel = document.getElementById('pages-mode-select');
+      const customWrap = document.getElementById('custom-range-wrap');
+      const customInput = document.getElementById('page-range-input');
+      modeSel.addEventListener('change', () => {
+        if (modeSel.value === 'custom') {
+          customWrap.style.display = 'flex';
+          state.pageRange = customInput.value || 'all';
+        } else {
+          customWrap.style.display = 'none';
+          state.pageRange = modeSel.value;
+        }
+        updateSummary();
+      });
+      customInput.addEventListener('input', () => {
+        state.pageRange = customInput.value;
+        updateSummary();
+      });
+
+      updateSummary();
+
+      mountSliderConfirm(document.getElementById('slider-confirm-wrap'), {
+        label: 'Slide to confirm',
+        onConfirm: async () => {
+          const rangeRes = countPagesInRange(state.pageRange, totalPdfPages);
+          if (!rangeRes.valid) {
+            notify('ERROR', 'Invalid page range', rangeRes.error);
+            throw new Error(rangeRes.error);
+          }
+          const { job } = await apiFetch('/jobs', {
+            method: 'POST',
+            body: {
+              fileId,
+              printerId: printer.id,
+              pageRange: state.pageRange,
+              copies: state.copies,
+              colorMode: state.colorMode,
+              paperSize: state.paperSize,
+              duplex: state.duplex,
+              idempotencyKey
+            }
+          });
+          await apiFetch('/payments/sessions', {
+            method: 'POST',
+            body: { jobId: job.id, idempotencyKey: `pay_${job.id}` }
+          });
+          window.location.href = `/checkout.html?jobId=${encodeURIComponent(job.id)}`;
+        }
+      });
+    }
+
+    function updateSummary() {
+      const errEl = document.getElementById('page-range-error');
+      const rangeRes = countPagesInRange(state.pageRange, totalPdfPages);
+      if (!rangeRes.valid) {
+        errEl.textContent = rangeRes.error;
+        return;
+      }
+      errEl.textContent = '';
+      const price = computeClientPrice(pricingRules, {
+        paperSize: state.paperSize,
+        colorMode: state.colorMode,
+        duplex: state.duplex,
+        selectedPages: rangeRes.count,
+        copies: state.copies
+      });
+      if (price) {
+        document.getElementById('summary-line').textContent = `${price.totalPages} pages · ${formatPaise(price.totalAmountPaise)}`;
+        document.getElementById('unit-rate-label').textContent = `${formatPaise(price.unitPricePaise)}/pg`;
+      }
+    }
+
+    async function renderPage() {
+      if (!pdfDoc) return;
+      await renderPdfPageToCanvas(pdfDoc, currentPage, document.getElementById('pdf-canvas'), 1.15);
+      document.getElementById('page-indicator').textContent = `${currentPage} of ${pdfDoc.numPages}`;
+      document.getElementById('prev-page-btn').disabled = currentPage <= 1;
+      document.getElementById('next-page-btn').disabled = currentPage >= pdfDoc.numPages;
+    }
+
+    document.getElementById('prev-page-btn').addEventListener('click', async () => {
+      if (pdfDoc && currentPage > 1) { currentPage--; await renderPage(); }
+    });
+    document.getElementById('next-page-btn').addEventListener('click', async () => {
+      if (pdfDoc && currentPage < pdfDoc.numPages) { currentPage++; await renderPage(); }
+    });
+
+    init();
+  </script>
+</body>
+</html>

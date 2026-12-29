@@ -1,0 +1,26 @@
+# Dependencies
+node_modules/
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Environment
+.env
+.env.local
+.env.*.local
+supabase/.temp/
+
+# Logs & Temp
+logs/
+*.log
+tmp/
+temp/
+uploads/
+.tmp-storage/
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

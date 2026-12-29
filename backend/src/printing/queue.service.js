@@ -1,0 +1,113 @@
+import { repo } from '../repositories/store.repository.js';
+import { Errors } from '../utils/errors.js';
+import { realtimeHub } from '../services/realtime.service.js';
+import { storageService } from '../services/storage.service.js';
+
+const VALID_TRANSITIONS = {
+  DRAFT: ['VALIDATED', 'CANCELLED', 'EXPIRED'],
+  VALIDATED: ['AWAITING_PAYMENT', 'CANCELLED', 'EXPIRED'],
+  AWAITING_PAYMENT: ['QUEUED', 'CANCELLED', 'EXPIRED', 'REVIEW_REQUIRED'],
+  QUEUED: ['ASSIGNED', 'CANCELLED', 'EXPIRED'],
+  ASSIGNED: ['PRINTING', 'QUEUED', 'FAILED', 'REVIEW_REQUIRED'],
+  PRINTING: ['COMPLETED', 'FAILED', 'REVIEW_REQUIRED'],
+  COMPLETED: [],
+  FAILED: ['REVIEW_REQUIRED'],
+  CANCELLED: [],
+  EXPIRED: [],
+  REVIEW_REQUIRED: ['COMPLETED', 'CANCELLED', 'FAILED']
+};
+
+export const queueService = {
+  isValidTransition(fromStatus, toStatus) {
+    return (VALID_TRANSITIONS[fromStatus] || []).includes(toStatus);
+  },
+
+  async transitionState(jobId, toStatus, { actorType = 'system', actorId = null, message = '', extraUpdates = {} } = {}) {
+    const job = await repo.getPrintJobById(jobId);
+    if (!job) throw Errors.notFound('Print job');
+
+    if (job.status === toStatus) return job;
+    if (!this.isValidTransition(job.status, toStatus)) {
+      throw Errors.conflict(`Invalid job state transition from ${job.status} to ${toStatus}.`);
+    }
+
+    const updated = await repo.updatePrintJob(jobId, {
+      status: toStatus,
+      ...extraUpdates
+    });
+
+    await repo.addJobEvent({
+      job_id: jobId,
+      from_status: job.status,
+      to_status: toStatus,
+      actor_type: actorType,
+      actor_id: actorId,
+      message
+    });
+
+    realtimeHub.broadcast('job.updated', updated, {
+      userId: updated.user_id,
+      guestSessionId: updated.guest_session_id
+    });
+
+    return updated;
+  },
+
+  async enqueuePaidJob(jobId, paymentSessionId) {
+    const now = new Date().toISOString();
+    const job = await this.transitionState(jobId, 'QUEUED', {
+      actorType: 'payment',
+      actorId: paymentSessionId,
+      message: 'Payment confirmed; job queued for printing',
+      extraUpdates: { queued_at: now }
+    });
+
+    await this.recalculateQueuePositions(job.printer_id);
+    return repo.getPrintJobById(jobId);
+  },
+
+  async recalculateQueuePositions(printerId) {
+    const printer = await repo.getPrinterByIdOrCode(printerId);
+    const ppm = printer?.pages_per_minute || 12;
+    const activeJobs = await repo.getQueuedJobsForPrinter(printerId);
+
+    let cumulativePages = 0;
+    for (let i = 0; i < activeJobs.length; i++) {
+      const j = activeJobs[i];
+      const remainingPages = Math.max(0, j.selected_pages_count * j.copies - j.pages_printed);
+      const waitSeconds = Math.ceil((cumulativePages / ppm) * 60);
+      const position = i + 1;
+
+      await repo.updatePrintJob(j.id, {
+        queue_position: position,
+        estimated_wait_seconds: waitSeconds
+      });
+
+      cumulativePages += remainingPages;
+    }
+
+    realtimeHub.broadcast('queue.updated', { printerId, count: activeJobs.length }, { public: true });
+  },
+
+  async cancelJob(job, actor) {
+    if (!['DRAFT', 'VALIDATED', 'AWAITING_PAYMENT', 'QUEUED'].includes(job.status)) {
+      throw Errors.conflict(`Job cannot be cancelled once it is ${job.status}.`);
+    }
+
+    const updated = await this.transitionState(job.id, 'CANCELLED', {
+      actorType: actor.type,
+      actorId: actor.userId || actor.sessionId,
+      message: 'Job cancelled by user'
+    });
+
+    // Clean up ephemeral PDF immediately
+    const file = await repo.getPrintFileByJobId(job.id);
+    if (file && file.status === 'STORED') {
+      await storageService.deleteTempPdf(file.storage_path).catch(() => {});
+      await repo.updatePrintFile(file.id, { status: 'DELETED', deleted_at: new Date().toISOString() });
+    }
+
+    await this.recalculateQueuePositions(job.printer_id);
+    return updated;
+  }
+};

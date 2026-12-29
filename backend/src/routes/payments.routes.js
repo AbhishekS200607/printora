@@ -1,0 +1,157 @@
+import { env } from '../config/env.js';
+import { repo } from '../repositories/store.repository.js';
+import { paymentService } from '../payments/payment.service.js';
+import { paymentReconciliationService } from '../payments/reconciliation.service.js';
+import { MockPaymentProvider } from '../payments/providers/mock.provider.js';
+import { requireActor, assertJobOwnership } from '../middleware/auth.js';
+import { createRateLimiter } from '../middleware/rate-limit.js';
+import { Errors } from '../utils/errors.js';
+import { gmailObserverService } from '../payments/gmail-observer.service.js';
+
+export async function paymentsRoutes(fastify) {
+  const paymentLimiter = createRateLimiter({
+    name: 'payment_create',
+    limit: env.rateLimits.paymentPerMin,
+    windowSeconds: 60,
+    keyType: 'session'
+  });
+
+  // Create order-linked payment session
+  fastify.post('/api/payments/sessions', {
+    preHandler: [async (req) => { await requireActor(req); }, paymentLimiter]
+  }, async (request) => {
+    const actor = await requireActor(request);
+    const { jobId, idempotencyKey } = request.body || {};
+    const job = await repo.getPrintJobById(jobId);
+    if (!job) throw Errors.notFound('Print job');
+    assertJobOwnership(actor, job);
+
+    const payment = await paymentService.createPaymentSession({ job, idempotencyKey });
+    const upiConfig = await paymentReconciliationService.getUpiCheckoutConfig();
+    return {
+      payment,
+      upiConfig: {
+        recipientName: upiConfig.recipientName,
+        upiId: upiConfig.upiId,
+        environment: upiConfig.environment,
+        upiUri: upiConfig.environment === 'live' ? paymentReconciliationService.buildUpiDeepLink({ config: upiConfig, job }) : null
+      }
+    };
+  });
+
+  // Get payment status
+  fastify.get('/api/payments/sessions/:paymentSessionId', async (request) => {
+    const actor = await requireActor(request);
+    const payment = await repo.getPaymentBySessionId(request.params.paymentSessionId);
+    if (!payment) throw Errors.notFound('Payment session');
+
+    const job = await repo.getPrintJobById(payment.job_id);
+    assertJobOwnership(actor, job);
+    const upiConfig = await paymentReconciliationService.getUpiCheckoutConfig();
+    return {
+      payment,
+      job,
+      upiConfig: {
+        recipientName: upiConfig.recipientName,
+        upiId: upiConfig.upiId,
+        environment: upiConfig.environment,
+        upiUri: upiConfig.environment === 'live' ? paymentReconciliationService.buildUpiDeepLink({ config: upiConfig, job }) : null
+      }
+    };
+  });
+
+  // Development & Testing Simulator Endpoint (disabled when ALLOW_MOCK_PAYMENTS=false)
+  fastify.post('/api/payments/sessions/:paymentSessionId/simulate', async (request) => {
+    const actor = await requireActor(request);
+    const payment = await repo.getPaymentBySessionId(request.params.paymentSessionId);
+    if (!payment) throw Errors.notFound('Payment session');
+
+    const job = await repo.getPrintJobById(payment.job_id);
+    assertJobOwnership(actor, job);
+
+    const { outcome = 'SUCCEEDED', delayMs = 0, amountPaiseOverride } = request.body || {};
+    if (String(outcome).toUpperCase() === 'DELAYED' && Number(delayMs) > 0) {
+      await new Promise((r) => setTimeout(r, Math.min(Number(delayMs), 5000)));
+    }
+
+    const result = await paymentService.simulateMockOutcome({
+      paymentSessionId: payment.payment_session_id,
+      outcome: String(outcome).toUpperCase() === 'DELAYED' ? 'SUCCEEDED' : outcome,
+      amountPaiseOverride
+    });
+
+    return result;
+  });
+
+  // Cross-device Demo Checkout: public lookup by unguessable paymentSessionId (no PDF/PII exposed)
+  fastify.get('/api/payments/checkout/:paymentSessionId', async (request) => {
+    const payment = await repo.getPaymentBySessionId(request.params.paymentSessionId);
+    if (!payment) throw Errors.notFound('Payment session');
+    const job = await repo.getPrintJobById(payment.job_id);
+    if (!job) throw Errors.notFound('Print job');
+
+    return {
+      checkout: {
+        paymentSessionId: payment.payment_session_id,
+        orderCode: job.order_code,
+        documentName: job.document_name,
+        amountPaise: payment.amount_paise,
+        currency: payment.currency,
+        status: payment.status,
+        expiresAt: payment.expires_at,
+        isSimulated: payment.is_simulated,
+        serverTime: new Date().toISOString()
+      }
+    };
+  });
+
+  // Cross-device Demo Checkout: simulate payment outcome by paymentSessionId
+  fastify.post('/api/payments/checkout/:paymentSessionId/simulate', async (request) => {
+    if (!env.allowMockPayments) {
+      throw Errors.forbidden('Simulated payments are disabled.');
+    }
+    const payment = await repo.getPaymentBySessionId(request.params.paymentSessionId);
+    if (!payment) throw Errors.notFound('Payment session');
+
+    const { outcome = 'SUCCEEDED', delayMs = 0, amountPaiseOverride } = request.body || {};
+    if (String(outcome).toUpperCase() === 'DELAYED' && Number(delayMs) > 0) {
+      await new Promise((r) => setTimeout(r, Math.min(Number(delayMs), 5000)));
+    }
+
+    return paymentService.simulateMockOutcome({
+      paymentSessionId: payment.payment_session_id,
+      outcome: String(outcome).toUpperCase() === 'DELAYED' ? 'SUCCEEDED' : outcome,
+      amountPaiseOverride
+    });
+  });
+
+  // Signed Webhook Endpoint (for provider callbacks)
+  fastify.post('/api/payments/webhook', async (request) => {
+    const provider = new MockPaymentProvider();
+    const valid = await provider.verifyWebhookSignature(request.headers, request.body);
+    if (!valid) {
+      throw Errors.unauthorized('Invalid payment webhook signature.');
+    }
+
+    const { paymentSessionId, eventId, status, amountPaise, reason } = request.body || {};
+    return paymentService.processPaymentEvent({
+      paymentSessionId,
+      eventId,
+      status,
+      amountPaise,
+      reason,
+      payload: request.body
+    });
+  });
+
+  // Official Google OAuth 2.0 callback for dedicated test Gmail mailbox
+  fastify.get('/api/admin/gmail/callback', async (request, reply) => {
+    const { code, state } = request.query || {};
+    const adminId = gmailObserverService.verifyOAuthState(String(state || ''));
+    if (!adminId || !code) {
+      throw Errors.unauthorized('Invalid or expired Gmail OAuth state.');
+    }
+    await gmailObserverService.exchangeCodeAndConnect(String(code));
+    return reply.redirect('/admin/payments.html?gmail=connected');
+  });
+}
