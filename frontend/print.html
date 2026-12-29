@@ -12,7 +12,7 @@
   <link rel="stylesheet" href="/css/animations.css" />
   <link rel="stylesheet" href="/css/responsive.css" />
 </head>
-<body>
+<body class="print-page">
   <main class="desktop-split page-enter stack-md">
     <header class="app-header">
       <div class="app-header-left">
@@ -99,6 +99,16 @@
             <label class="setting-label" for="paper-select">Paper</label>
             <select id="paper-select" class="select-compact"></select>
           </div>
+        </div>
+
+        <div class="desktop-confirm-panel">
+          <div class="row-between" style="font-size:1.05rem;">
+            <span id="desktop-summary-line" style="font-weight:800;">0 pages · ₹0.00</span>
+            <span id="desktop-unit-rate-label" style="font-size:0.85rem;color:var(--text-secondary);"></span>
+          </div>
+          <button id="desktop-confirm-btn" type="button" class="btn btn-primary btn-block" style="min-height:48px;font-weight:700;">
+            Confirm order
+          </button>
         </div>
       </section>
     </div>
@@ -266,38 +276,56 @@
 
       updateSummary();
 
+      async function submitPrintOrder() {
+        if (!getStationDisplay(printer).isOnline) {
+          notify('ERROR', 'Station offline', 'This station is offline. Switch to an online station to continue.');
+          throw new Error('Station offline');
+        }
+        const rangeRes = countPagesInRange(state.pageRange, totalPdfPages);
+        if (!rangeRes.valid) {
+          notify('ERROR', 'Invalid page range', rangeRes.error);
+          throw new Error(rangeRes.error);
+        }
+        const { job } = await apiFetch('/jobs', {
+          method: 'POST',
+          body: {
+            fileId,
+            printerId: printer.id,
+            pageRange: state.pageRange,
+            copies: state.copies,
+            colorMode: state.colorMode,
+            paperSize: state.paperSize,
+            duplex: state.duplex,
+            idempotencyKey
+          }
+        });
+        await apiFetch('/payments/sessions', {
+          method: 'POST',
+          body: { jobId: job.id, idempotencyKey: `pay_${job.id}` }
+        });
+        window.location.href = `/checkout.html?jobId=${encodeURIComponent(job.id)}`;
+      }
+
       mountSliderConfirm(document.getElementById('slider-confirm-wrap'), {
         label: 'Slide to confirm',
-        onConfirm: async () => {
-          if (!getStationDisplay(printer).isOnline) {
-            notify('ERROR', 'Station offline', 'This station is offline. Switch to an online station to continue.');
-            throw new Error('Station offline');
-          }
-          const rangeRes = countPagesInRange(state.pageRange, totalPdfPages);
-          if (!rangeRes.valid) {
-            notify('ERROR', 'Invalid page range', rangeRes.error);
-            throw new Error(rangeRes.error);
-          }
-          const { job } = await apiFetch('/jobs', {
-            method: 'POST',
-            body: {
-              fileId,
-              printerId: printer.id,
-              pageRange: state.pageRange,
-              copies: state.copies,
-              colorMode: state.colorMode,
-              paperSize: state.paperSize,
-              duplex: state.duplex,
-              idempotencyKey
-            }
-          });
-          await apiFetch('/payments/sessions', {
-            method: 'POST',
-            body: { jobId: job.id, idempotencyKey: `pay_${job.id}` }
-          });
-          window.location.href = `/checkout.html?jobId=${encodeURIComponent(job.id)}`;
-        }
+        onConfirm: submitPrintOrder
       });
+
+      const desktopBtn = document.getElementById('desktop-confirm-btn');
+      if (desktopBtn) {
+        desktopBtn.addEventListener('click', async () => {
+          if (desktopBtn.disabled) return;
+          desktopBtn.disabled = true;
+          const prev = desktopBtn.textContent;
+          desktopBtn.textContent = 'Creating order…';
+          try {
+            await submitPrintOrder();
+          } catch {
+            desktopBtn.disabled = false;
+            desktopBtn.textContent = prev;
+          }
+        });
+      }
     }
 
     function updateSummary() {
@@ -316,8 +344,14 @@
         copies: state.copies
       });
       if (price) {
-        document.getElementById('summary-line').textContent = `${price.totalPages} pages · ${formatPaise(price.totalAmountPaise)}`;
-        document.getElementById('unit-rate-label').textContent = `${formatPaise(price.unitPricePaise)}/pg`;
+        const sumText = `${price.totalPages} pages · ${formatPaise(price.totalAmountPaise)}`;
+        const rateText = `${formatPaise(price.unitPricePaise)}/pg`;
+        document.getElementById('summary-line').textContent = sumText;
+        document.getElementById('unit-rate-label').textContent = rateText;
+        const dSum = document.getElementById('desktop-summary-line');
+        const dRate = document.getElementById('desktop-unit-rate-label');
+        if (dSum) dSum.textContent = sumText;
+        if (dRate) dRate.textContent = rateText;
       }
     }
 
