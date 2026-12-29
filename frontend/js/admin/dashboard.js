@@ -176,16 +176,20 @@ export async function initAdminDashboard() {
 
   async function loadStats() {
     try {
-      const [s, jobsRes, printersRes] = await Promise.all([
+      const [s, jobsRes, printersRes, paymentsRes] = await Promise.all([
         apiFetch('/admin/stats'),
         apiFetch('/admin/jobs?pageSize=25'),
-        apiFetch('/admin/printers')
+        apiFetch('/admin/printers'),
+        apiFetch('/admin/payments')
       ]);
 
       cachedJobs = jobsRes.items || [];
       const printers = printersRes.printers || [];
+      const payments = paymentsRes.payments || [];
       const todayStr = new Date().toDateString();
       const jobsToday = cachedJobs.filter((j) => new Date(j.created_at).toDateString() === todayStr).length;
+      const failedOrReviewPayments = payments.filter((p) => ['FAILED', 'EXPIRED', 'AMOUNT_MISMATCH', 'REVIEW_REQUIRED'].includes(p.status));
+      const reviewPaymentsCount = payments.filter((p) => ['AMOUNT_MISMATCH', 'REVIEW_REQUIRED'].includes(p.status)).length;
 
       if (!selectedJobId || !cachedJobs.some((j) => j.id === selectedJobId)) {
         selectedJobId = cachedJobs[0]?.id || null;
@@ -218,11 +222,31 @@ export async function initAdminDashboard() {
               <span class="stat-icon-mini"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></span>
               <span class="stat-value">${s.activeQueueCount}</span>
             </div>
-            <div class="stat-label">Active Queue (${s.failedJobs} failed)</div>
+            <div class="stat-label">Queue · ${s.failedJobs} job / ${failedOrReviewPayments.length} pay issues</div>
           </div>
           ${SPARK_SVG}
         </div>
       `;
+
+      let alertEl = document.getElementById('admin-payment-alert');
+      if (!alertEl && statsEl?.parentNode) {
+        alertEl = document.createElement('div');
+        alertEl.id = 'admin-payment-alert';
+        statsEl.parentNode.insertBefore(alertEl, statsEl);
+      }
+      if (alertEl) {
+        if (failedOrReviewPayments.length > 0) {
+          const latest = failedOrReviewPayments[0];
+          alertEl.innerHTML = `
+            <a href="/admin/payments.html" class="detail-banner" style="justify-content:space-between;text-decoration:none;">
+              <span>${reviewPaymentsCount > 0 ? `${reviewPaymentsCount} payment(s) need review` : `${failedOrReviewPayments.length} failed/expired payment(s)`} — Latest: ${escapeHtml(latest.order_code || latest.payment_session_id)} (${escapeHtml(latest.status)}${latest.failure_reason ? `: ${escapeHtml(latest.failure_reason)}` : ''})</span>
+              <span style="white-space:nowrap;">Open Payments ↗</span>
+            </a>
+          `;
+        } else {
+          alertEl.innerHTML = '';
+        }
+      }
 
       const maintBadge = document.getElementById('maint-indicator');
       if (maintBadge) {
@@ -236,7 +260,7 @@ export async function initAdminDashboard() {
             const online = p.is_enabled && p.status === 'online';
             return `
               <div class="station-pill-card ${online ? 'is-online' : ''}">
-                <div class="station-pill-code">${escapeHtml(p.code)}</div>
+                <div class="station-pill-code">${escapeHtml(p.station_code || p.code || '')}</div>
                 <div class="station-pill-name" title="${escapeHtml(p.name)}">${escapeHtml(p.name)}</div>
                 <div class="station-pill-state">${online ? 'ONLINE' : escapeHtml((p.status || 'offline').toUpperCase())}</div>
               </div>
@@ -256,6 +280,8 @@ export async function initAdminDashboard() {
   subscribeRealtime({
     'job.updated': loadStats,
     'printer.updated': loadStats,
-    'payment.updated': loadStats
+    'payment.updated': loadStats,
+    'payment.queue_updated': loadStats,
+    'gmail.observation': loadStats
   }, loadStats);
 }

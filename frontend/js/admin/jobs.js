@@ -2,6 +2,7 @@ import { apiFetch } from '../api.js';
 import { escapeHtml } from '../auth.js';
 import { formatPaise, statusBadgeClass, formatIndianDateTime } from '../config.js';
 import { notify } from '../notifications.js';
+import { subscribeRealtime } from '../realtime.js';
 import { requireAdminPage, confirmAdminAction } from './dashboard.js';
 
 export async function initAdminJobs() {
@@ -99,4 +100,8 @@ export async function initAdminJobs() {
   searchEl.addEventListener('input', loadJobs);
   statusEl.addEventListener('change', loadJobs);
   await loadJobs();
+  subscribeRealtime({
+    'job.updated': loadJobs,
+    'payment.updated': loadJobs
+  }, loadJobs);
 }

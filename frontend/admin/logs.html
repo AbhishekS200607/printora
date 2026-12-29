@@ -81,19 +81,28 @@
     import { apiFetch } from '/js/api.js';
     import { escapeHtml } from '/js/auth.js';
     import { formatIndianDateTime } from '/js/config.js';
+    import { subscribeRealtime } from '/js/realtime.js';
     import { requireAdminPage } from '/js/admin/dashboard.js';
 
     await requireAdminPage();
-    const { logs } = await apiFetch('/admin/logs');
-    document.getElementById('logs-body').innerHTML = logs.map((l) => `
-      <tr>
-        <td>${formatIndianDateTime(l.created_at)}</td>
-        <td>${escapeHtml(l.actor_type)}</td>
-        <td><code>${escapeHtml(l.action)}</code></td>
-        <td>${escapeHtml(l.resource_type)}</td>
-        <td>${escapeHtml(l.status)}</td>
-      </tr>
-    `).join('') || `<tr><td colspan="5" class="admin-state-box">No audit logs recorded yet.</td></tr>`;
+    async function loadLogs() {
+      const { logs } = await apiFetch('/admin/logs');
+      document.getElementById('logs-body').innerHTML = logs.map((l) => `
+        <tr>
+          <td>${formatIndianDateTime(l.created_at)}</td>
+          <td>${escapeHtml(l.actor_type)}</td>
+          <td><code>${escapeHtml(l.action)}</code></td>
+          <td>${escapeHtml(l.resource_type)}</td>
+          <td>${escapeHtml(l.status)}</td>
+        </tr>
+      `).join('') || `<tr><td colspan="5" class="admin-state-box">No audit logs recorded yet.</td></tr>`;
+    }
+    await loadLogs();
+    subscribeRealtime({
+      'job.updated': loadLogs,
+      'payment.updated': loadLogs,
+      'printer.updated': loadLogs
+    }, loadLogs);
   </script>
 </body>
 </html>
