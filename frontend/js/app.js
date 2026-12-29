@@ -169,7 +169,7 @@ export async function initHomePage() {
 
   function renderMergeQueue() {
     if (!queueWrap || !queueListEl) return;
-    if (!mergeQueue.length) {
+    if (!mergeQueue.length && uploadMode !== 'multi') {
       queueWrap.style.display = 'none';
       return;
     }
@@ -177,12 +177,19 @@ export async function initHomePage() {
     const totalPages = mergeQueue.reduce((s, item) => s + item.pageCount, 0);
     const totalBytes = mergeQueue.reduce((s, item) => s + item.pdfFile.size, 0);
     if (queueSummaryEl) {
-      queueSummaryEl.textContent = `${mergeQueue.length} files · ${totalPages} pages · ${formatFileSize(totalBytes)}`;
+      queueSummaryEl.textContent = mergeQueue.length
+        ? `${mergeQueue.length} files · ${totalPages} pages · ${formatFileSize(totalBytes)}`
+        : 'Add 2 or more PDFs or photos to merge into one print job';
     }
     if (mergeUploadBtn) {
-      mergeUploadBtn.textContent = mergeQueue.length > 1 ? `Merge & Print (${mergeQueue.length} files)` : 'Continue to Print Settings';
+      mergeUploadBtn.disabled = mergeQueue.length === 0;
+      mergeUploadBtn.textContent = mergeQueue.length > 1
+        ? `Merge & Print (${mergeQueue.length} files)`
+        : mergeQueue.length === 1
+          ? 'Continue to Print Settings (1 file)'
+          : 'Add files above to Merge & Print';
     }
-    queueListEl.innerHTML = mergeQueue.map((item, idx) => `
+    queueListEl.innerHTML = mergeQueue.length ? mergeQueue.map((item, idx) => `
       <div class="grouped-row" style="border:1px solid var(--border);border-radius:14px;padding:10px 12px;background:var(--surface);">
         <div style="min-width:0;flex:1;">
           <div style="font-weight:700;font-size:0.9rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${idx + 1}. ${escapeHtml(item.originalName)}</div>
@@ -194,7 +201,7 @@ export async function initHomePage() {
           <button type="button" class="btn btn-secondary" style="min-height:34px;padding:0 10px;font-size:0.8rem;color:var(--error);" data-q-rm="${idx}" aria-label="Remove">✕</button>
         </div>
       </div>
-    `).join('');
+    `).join('') : `<div style="padding:14px;text-align:center;color:var(--text-secondary);font-size:0.86rem;border:1px dashed var(--border);border-radius:12px;">No files queued yet. Tap <strong>+ Add file</strong> or <strong>+ Photo</strong>.</div>`;
 
     queueListEl.querySelectorAll('[data-q-up]').forEach((b) => b.addEventListener('click', () => {
       const i = Number(b.dataset.qUp);
@@ -316,6 +323,59 @@ export async function initHomePage() {
     renderMergeQueue();
   }
 
+  async function openCameraModal() {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      cameraInput?.click();
+      return;
+    }
+    let stream = null;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' } },
+        audio: false
+      });
+    } catch {
+      cameraInput?.click();
+      return;
+    }
+
+    const body = document.createElement('div');
+    body.className = 'stack-md';
+    body.innerHTML = `
+      <video id="camera-live-video" autoplay playsinline muted style="width:100%;max-height:55vh;border-radius:16px;background:#141414;object-fit:cover;"></video>
+      <div class="row-wrap" style="justify-content:flex-end;gap:8px;">
+        <button id="camera-cancel-btn" type="button" class="btn btn-secondary">Cancel</button>
+        <button id="camera-snap-btn" type="button" class="btn btn-primary" style="font-weight:700;">Capture Photo</button>
+      </div>
+    `;
+    const sheet = openBottomSheet({ title: 'Take Photo', contentEl: body });
+    const video = body.querySelector('#camera-live-video');
+    video.srcObject = stream;
+
+    const stopStream = () => {
+      stream?.getTracks().forEach((t) => t.stop());
+    };
+    body.querySelector('#camera-cancel-btn').addEventListener('click', () => {
+      stopStream();
+      sheet.close();
+    });
+    body.querySelector('#camera-snap-btn').addEventListener('click', () => {
+      const vw = video.videoWidth || 1280;
+      const vh = video.videoHeight || 720;
+      const c = document.createElement('canvas');
+      c.width = vw;
+      c.height = vh;
+      c.getContext('2d').drawImage(video, 0, 0, vw, vh);
+      stopStream();
+      sheet.close();
+      c.toBlob((blob) => {
+        if (!blob) return;
+        const photoFile = new File([blob], `photo-${Date.now()}.jpg`, { type: 'image/jpeg' });
+        handleFilesSelection([photoFile]);
+      }, 'image/jpeg', 0.92);
+    });
+  }
+
   chooseBtn.addEventListener('click', (e) => {
     e.stopPropagation();
     fileInput.click();
@@ -326,11 +386,12 @@ export async function initHomePage() {
     modeSegments?.querySelectorAll('button[data-upload-mode]').forEach((x) => {
       x.setAttribute('aria-pressed', String(x.dataset.uploadMode === 'multi'));
     });
+    renderMergeQueue();
     fileInput.click();
   });
   takePhotoBtn?.addEventListener('click', (e) => {
     e.stopPropagation();
-    cameraInput?.click();
+    openCameraModal();
   });
   addMoreBtn?.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -338,7 +399,7 @@ export async function initHomePage() {
   });
   addPhotoBtn?.addEventListener('click', (e) => {
     e.stopPropagation();
-    cameraInput?.click();
+    openCameraModal();
   });
   modeSegments?.querySelectorAll('button[data-upload-mode]').forEach((btn) => {
     btn.addEventListener('click', (e) => {
@@ -347,6 +408,7 @@ export async function initHomePage() {
       modeSegments.querySelectorAll('button[data-upload-mode]').forEach((x) => {
         x.setAttribute('aria-pressed', String(x === btn));
       });
+      renderMergeQueue();
     });
   });
   dropzone.addEventListener('click', (e) => {

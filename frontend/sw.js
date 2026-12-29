@@ -1,4 +1,4 @@
-const CACHE_NAME = 'printora-shell-v1';
+const CACHE_NAME = 'printora-shell-v2';
 const CORE_SHELL = [
   '/',
   '/index.html',
@@ -42,7 +42,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Static assets: stale-while-revalidate
+  // Static assets: network-first so updates apply immediately, fallback to cache offline
   if (
     url.pathname.startsWith('/css/') ||
     url.pathname.startsWith('/js/') ||
@@ -50,12 +50,13 @@ self.addEventListener('fetch', (event) => {
   ) {
     event.respondWith(
       caches.open(CACHE_NAME).then(async (cache) => {
-        const cached = await cache.match(request);
-        const networkPromise = fetch(request).then((res) => {
+        try {
+          const res = await fetch(request);
           if (res.ok) cache.put(request, res.clone());
           return res;
-        }).catch(() => cached);
-        return cached || networkPromise;
+        } catch {
+          return cache.match(request);
+        }
       })
     );
     return;
