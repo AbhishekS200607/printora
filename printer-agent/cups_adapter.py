@@ -172,6 +172,10 @@ class CupsPrinterAdapter:
             return "processing"
         return "pending"
 
+    def cancel_job(self, cups_job_id: str) -> None:
+        """Cancels an in-flight or pending CUPS job so it cannot print after restart."""
+        subprocess.run(["cancel", cups_job_id], capture_output=True, text=True)
+
     def print_pdf(self, pdf_path: str, job: dict, on_progress=None, timeout_seconds: int = None, on_job_submitted=None) -> str:
         cmd = self.build_lp_command(pdf_path, job)
         proc = subprocess.run(cmd, capture_output=True, text=True)
