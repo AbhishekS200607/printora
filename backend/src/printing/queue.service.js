@@ -2,6 +2,7 @@ import { repo } from '../repositories/store.repository.js';
 import { Errors } from '../utils/errors.js';
 import { realtimeHub } from '../services/realtime.service.js';
 import { storageService } from '../services/storage.service.js';
+import { paymentReconciliationService } from '../payments/reconciliation.service.js';
 
 const VALID_TRANSITIONS = {
   DRAFT: ['VALIDATED', 'CANCELLED', 'EXPIRED'],
@@ -99,6 +100,18 @@ export const queueService = {
       actorId: actor.userId || actor.sessionId,
       message: 'Job cancelled by user'
     });
+
+    // Expire any pending payment for this cancelled job
+    const payment = await repo.getPaymentByJobId(job.id);
+    if (payment && payment.status === 'PENDING') {
+      await repo.updatePayment(payment.id, {
+        status: 'EXPIRED',
+        slot_status: 'DONE',
+        queue_position: null,
+        failure_reason: 'Order cancelled by user.'
+      });
+      await paymentReconciliationService.recalculateFifoQueue();
+    }
 
     // Clean up ephemeral PDF immediately
     const file = await repo.getPrintFileByJobId(job.id);

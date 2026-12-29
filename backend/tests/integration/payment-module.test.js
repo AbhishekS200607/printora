@@ -187,3 +187,33 @@ test('Dynamic UPI checkout config validates VPA, enforces test/live separation, 
   assert.ok(link.includes('am=20.00'));
   assert.ok(link.includes('tr=SP-AB-123456'));
 });
+
+test('Cancelling job expires pending payment, and late SUCCEEDED on cancelled job marks payment REVIEW_REQUIRED with no receipt', async () => {
+  resetLocalStore();
+  const app = await buildApp();
+
+  const { cookie, job, payment } = await createOrderForGuest(app, '10.1.1.9', 2);
+
+  // Cancel job -> pending payment must be expired
+  const cancelRes = await app.inject({
+    method: 'POST',
+    url: `/api/jobs/${job.id}/cancel`,
+    headers: { cookie }
+  });
+  assert.equal(cancelRes.statusCode, 200);
+  assert.equal(localStore.print_jobs.get(job.id).status, 'CANCELLED');
+  assert.equal(localStore.payments.get(payment.id).status, 'EXPIRED');
+
+  // If a late SUCCEEDED event arrives for that cancelled job, mark payment REVIEW_REQUIRED with NO receipt
+  const lateRes = await paymentService.processPaymentEvent({
+    paymentSessionId: payment.payment_session_id,
+    eventId: 'evt_late_after_cancel',
+    status: 'SUCCEEDED',
+    amountPaise: payment.amount_paise
+  });
+  assert.equal(lateRes.payment.status, 'REVIEW_REQUIRED');
+  assert.equal(localStore.print_jobs.get(job.id).status, 'CANCELLED');
+  assert.equal(await (await import('../../src/repositories/store.repository.js')).repo.getReceiptByJobId(job.id), null);
+
+  await app.close();
+});

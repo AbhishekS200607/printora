@@ -230,6 +230,30 @@ export const paymentService = {
     }
 
     if (status === 'SUCCEEDED') {
+      const currentJob = await repo.getPrintJobById(payment.job_id);
+      if (!currentJob || !['VALIDATED', 'AWAITING_PAYMENT'].includes(currentJob.status)) {
+        const reviewPay = await repo.updatePayment(payment.id, {
+          status: 'REVIEW_REQUIRED',
+          slot_status: 'DONE',
+          queue_position: null,
+          failure_reason: `Payment received for job in status ${currentJob?.status || 'UNKNOWN'}; refund or manual review required.`
+        });
+        if (currentJob) {
+          await repo.createNotification({
+            user_id: currentJob.user_id,
+            guest_session_id: currentJob.guest_session_id,
+            job_id: currentJob.id,
+            category: 'WARNING',
+            code: 'PAYMENT_REVIEW_REQUIRED',
+            title: 'Refund or review required',
+            message: `Payment received for order ${currentJob.order_code} (${currentJob.status}). No print was queued.`,
+            dedup_key: `pay_rev_${payment.id}`
+          });
+        }
+        await paymentReconciliationService.recalculateFifoQueue();
+        return { duplicate: false, payment: reviewPay, job: currentJob };
+      }
+
       const updatedPayment = await repo.updatePayment(payment.id, {
         status: 'SUCCEEDED',
         confirmed_at: new Date().toISOString()
