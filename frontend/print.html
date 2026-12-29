@@ -351,7 +351,9 @@
       duplexGroup.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
         state.duplex = b.dataset.duplex === 'true';
         duplexGroup.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+        currentPage = 1;
         updateSummary();
+        renderPage();
       }));
 
       // N-up capsule
@@ -561,45 +563,37 @@
       }
     }
 
-    async function renderPage() {
-      if (!pdfDoc) return;
-      const myToken = ++renderToken;
-      const canvas = document.getElementById('pdf-canvas');
-      const nUp = state.pagesPerSheet || 1;
-      const isLandscape = state.orientation === 'landscape';
-      const totalSheets = Math.max(1, Math.ceil(pdfDoc.numPages / nUp));
-      if (currentPage > totalSheets) currentPage = totalSheets;
-
-      // Render a crisp white sheet matching Portrait / Landscape and 1-up / 2-up / 4-up
-      const sheetW = isLandscape ? 595 : 420;
-      const sheetH = isLandscape ? 420 : 595;
-      const bufCanvas = document.createElement('canvas');
-      bufCanvas.width = sheetW;
-      bufCanvas.height = sheetH;
-      const ctx = bufCanvas.getContext('2d');
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(0, 0, sheetW, sheetH);
+    async function drawSheetSide(targetCtx, ox, oy, sideW, sideH, sideIndex, nUp, isLandscape, offscreen) {
+      targetCtx.fillStyle = '#FFFFFF';
+      targetCtx.fillRect(ox, oy, sideW, sideH);
+      targetCtx.strokeStyle = '#E5E7EB';
+      targetCtx.lineWidth = 1;
+      targetCtx.strokeRect(ox + 0.5, oy + 0.5, sideW - 1, sideH - 1);
 
       const cols = nUp === 1 ? 1 : 2;
       const rows = nUp === 4 ? 2 : 1;
-      const pad = 12;
-      const gap = nUp === 1 ? 0 : 10;
-      const cellW = (sheetW - pad * 2 - gap * (cols - 1)) / cols;
-      const cellH = (sheetH - pad * 2 - gap * (rows - 1)) / rows;
+      const pad = 10;
+      const gap = nUp === 1 ? 0 : 8;
+      const cellW = (sideW - pad * 2 - gap * (cols - 1)) / cols;
+      const cellH = (sideH - pad * 2 - gap * (rows - 1)) / rows;
+      const startPage = sideIndex * nUp + 1;
 
-      const startPage = (currentPage - 1) * nUp + 1;
-      const offscreen = document.createElement('canvas');
+      if (startPage > pdfDoc.numPages) {
+        targetCtx.fillStyle = '#9CA3AF';
+        targetCtx.font = 'bold 12px sans-serif';
+        targetCtx.textAlign = 'center';
+        targetCtx.fillText('Blank back side', ox + sideW / 2, oy + sideH / 2);
+        return;
+      }
 
       for (let i = 0; i < nUp; i++) {
-        if (myToken !== renderToken) return;
         const pNum = startPage + i;
         if (pNum > pdfDoc.numPages) break;
         await renderPdfPageToCanvas(pdfDoc, pNum, offscreen, 1.0);
-        if (myToken !== renderToken) return;
         const col = i % cols;
         const row = Math.floor(i / cols);
-        const x = pad + col * (cellW + gap);
-        const y = pad + row * (cellH + gap);
+        const x = ox + pad + col * (cellW + gap);
+        const y = oy + pad + row * (cellH + gap);
         const rot = state.rotationDeg || 0;
         const rad = (rot * Math.PI) / 180;
         const rotW = (rot === 90 || rot === 270) ? offscreen.height : offscreen.width;
@@ -607,34 +601,77 @@
         const fit = state.fitToPage ? Math.min(cellW / rotW, cellH / rotH) : Math.min(cellW / rotW, cellH / rotH) * 1.06;
         const dw = offscreen.width * fit;
         const dh = offscreen.height * fit;
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(x, y, cellW, cellH);
-        ctx.clip();
-        ctx.translate(x + cellW / 2, y + cellH / 2);
-        ctx.rotate(rad);
-        ctx.drawImage(offscreen, -dw / 2, -dh / 2, dw, dh);
-        ctx.restore();
+        targetCtx.save();
+        targetCtx.beginPath();
+        targetCtx.rect(x, y, cellW, cellH);
+        targetCtx.clip();
+        targetCtx.translate(x + cellW / 2, y + cellH / 2);
+        targetCtx.rotate(rad);
+        targetCtx.drawImage(offscreen, -dw / 2, -dh / 2, dw, dh);
+        targetCtx.restore();
         if (nUp > 1) {
-          ctx.strokeStyle = '#E5E7EB';
-          ctx.lineWidth = 1;
-          ctx.strokeRect(x, y, cellW, cellH);
+          targetCtx.strokeStyle = '#E5E7EB';
+          targetCtx.lineWidth = 1;
+          targetCtx.strokeRect(x, y, cellW, cellH);
         }
       }
 
       if (state.cornerStamp && state.cornerStamp.trim()) {
-        ctx.fillStyle = 'rgba(20, 20, 20, 0.55)';
-        ctx.font = 'bold 10px sans-serif';
-        ctx.textAlign = 'right';
-        ctx.fillText(state.cornerStamp.trim().slice(0, 40), sheetW - 14, sheetH - 10);
+        targetCtx.fillStyle = 'rgba(20, 20, 20, 0.55)';
+        targetCtx.font = 'bold 9px sans-serif';
+        targetCtx.textAlign = 'right';
+        targetCtx.fillText(state.cornerStamp.trim().slice(0, 40), ox + sideW - 10, oy + sideH - 8);
+      }
+    }
+
+    async function renderPage() {
+      if (!pdfDoc) return;
+      const myToken = ++renderToken;
+      const canvas = document.getElementById('pdf-canvas');
+      const nUp = state.pagesPerSheet || 1;
+      const isLandscape = state.orientation === 'landscape';
+      const isDuplex = Boolean(state.duplex);
+      const totalLogicalSheets = Math.max(1, Math.ceil(pdfDoc.numPages / nUp));
+      const totalPhysicalSheets = isDuplex ? Math.max(1, Math.ceil(totalLogicalSheets / 2)) : totalLogicalSheets;
+      if (currentPage > totalPhysicalSheets) currentPage = totalPhysicalSheets;
+
+      const sideW = isLandscape ? 380 : 280;
+      const sideH = isLandscape ? 280 : 380;
+      const gapSides = isDuplex ? 14 : 0;
+      const labelH = isDuplex ? 20 : 0;
+      const totalW = isDuplex ? sideW * 2 + gapSides : (isLandscape ? 595 : 420);
+      const totalH = isDuplex ? sideH + labelH : (isLandscape ? 420 : 595);
+
+      const bufCanvas = document.createElement('canvas');
+      bufCanvas.width = totalW;
+      bufCanvas.height = totalH;
+      const ctx = bufCanvas.getContext('2d');
+      ctx.clearRect(0, 0, totalW, totalH);
+
+      const offscreen = document.createElement('canvas');
+      const frontIdx = isDuplex ? (currentPage - 1) * 2 : (currentPage - 1);
+
+      if (isDuplex) {
+        await drawSheetSide(ctx, 0, 0, sideW, sideH, frontIdx, nUp, isLandscape, offscreen);
+        if (myToken !== renderToken) return;
+        await drawSheetSide(ctx, sideW + gapSides, 0, sideW, sideH, frontIdx + 1, nUp, isLandscape, offscreen);
+        if (myToken !== renderToken) return;
+        ctx.fillStyle = '#6B6B73';
+        ctx.font = 'bold 11px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('FRONT', sideW / 2, sideH + 14);
+        ctx.fillText('BACK', sideW + gapSides + sideW / 2, sideH + 14);
+      } else {
+        await drawSheetSide(ctx, 0, 0, totalW, totalH, frontIdx, nUp, isLandscape, offscreen);
+        if (myToken !== renderToken) return;
       }
 
-      if (myToken !== renderToken) return;
-      canvas.width = sheetW;
-      canvas.height = sheetH;
+      canvas.width = totalW;
+      canvas.height = totalH;
       canvas.getContext('2d').drawImage(bufCanvas, 0, 0);
 
       // Live B&W vs Colour + Clean Scan preview filter
+      const startPage = frontIdx * nUp + 1;
       const curPageColor = pageColors ? pageColors[startPage - 1] : null;
       const showGray = state.colorMode === 'bw' || (state.colorMode === 'auto' && curPageColor === 'bw');
       const filters = [];
@@ -644,18 +681,21 @@
 
       const orientLabel = isLandscape ? 'Landscape' : 'Portrait';
       const nUpLabel = nUp > 1 ? ` · ${nUp}-up` : '';
+      const duplexLabel = isDuplex ? ' · Double-sided' : '';
       const rotLabel = state.rotationDeg ? ` · ${state.rotationDeg}°` : '';
-      document.getElementById('page-indicator').textContent = `${nUp > 1 ? 'Sheet ' : ''}${currentPage} of ${totalSheets} · ${orientLabel}${nUpLabel}${rotLabel}`;
+      document.getElementById('page-indicator').textContent = `${(nUp > 1 || isDuplex) ? 'Sheet ' : ''}${currentPage} of ${totalPhysicalSheets} · ${orientLabel}${nUpLabel}${duplexLabel}${rotLabel}`;
       document.getElementById('prev-page-btn').disabled = currentPage <= 1;
-      document.getElementById('next-page-btn').disabled = currentPage >= totalSheets;
+      document.getElementById('next-page-btn').disabled = currentPage >= totalPhysicalSheets;
     }
 
     document.getElementById('prev-page-btn').addEventListener('click', async () => {
       if (pdfDoc && currentPage > 1) { currentPage--; await renderPage(); }
     });
     document.getElementById('next-page-btn').addEventListener('click', async () => {
-      const totalSheets = pdfDoc ? Math.max(1, Math.ceil(pdfDoc.numPages / (state.pagesPerSheet || 1))) : 1;
-      if (pdfDoc && currentPage < totalSheets) { currentPage++; await renderPage(); }
+      const nUp = state.pagesPerSheet || 1;
+      const totalLogical = pdfDoc ? Math.max(1, Math.ceil(pdfDoc.numPages / nUp)) : 1;
+      const totalPhysical = state.duplex ? Math.max(1, Math.ceil(totalLogical / 2)) : totalLogical;
+      if (pdfDoc && currentPage < totalPhysical) { currentPage++; await renderPage(); }
     });
 
     init();

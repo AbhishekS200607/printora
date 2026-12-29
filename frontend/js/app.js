@@ -156,6 +156,7 @@ export async function initHomePage() {
   const addMoreBtn = document.getElementById('add-more-btn');
   const addPhotoBtn = document.getElementById('add-photo-btn');
   const takePhotoBtn = document.getElementById('take-photo-btn');
+  const multiPrintBtn = document.getElementById('multi-print-btn');
   const cameraInput = document.getElementById('camera-file-input');
   const modeSegments = document.getElementById('upload-mode-segments');
   let uploadMode = 'single';
@@ -317,6 +318,14 @@ export async function initHomePage() {
 
   chooseBtn.addEventListener('click', (e) => {
     e.stopPropagation();
+    fileInput.click();
+  });
+  multiPrintBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    uploadMode = 'multi';
+    modeSegments?.querySelectorAll('button[data-upload-mode]').forEach((x) => {
+      x.setAttribute('aria-pressed', String(x.dataset.uploadMode === 'multi'));
+    });
     fileInput.click();
   });
   takePhotoBtn?.addEventListener('click', (e) => {
