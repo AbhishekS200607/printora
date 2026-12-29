@@ -32,7 +32,6 @@ export async function initAccountPage() {
         const user = session.user;
         const name = user.fullName || user.email.split('@')[0];
         const initial = name.charAt(0).toUpperCase();
-        const isAdmin = user.role === 'admin';
         const prefs = user.preferences || {};
 
         root.innerHTML = `
@@ -75,16 +74,10 @@ export async function initAccountPage() {
               <span style="font-weight:600;">Print preferences</span>
               <span style="color:var(--text-secondary);font-weight:700;">Edit</span>
             </button>
-            <button id="account-theme-row" type="button" class="grouped-row" style="width:100%;background:transparent;border:none;border-bottom:1px solid var(--border);text-align:left;cursor:pointer;">
+            <button id="account-theme-row" type="button" class="grouped-row" style="width:100%;background:transparent;border:none;text-align:left;cursor:pointer;">
               <span style="font-weight:600;">Theme</span>
               <span id="account-theme-label" style="color:var(--primary);font-weight:700;">Light</span>
             </button>
-            ${isAdmin ? `
-              <a href="/admin/index.html" class="grouped-row" style="text-decoration:none;">
-                <span style="font-weight:600;">Admin dashboard</span>
-                <span style="color:var(--primary);font-weight:700;">Open ›</span>
-              </a>
-            ` : ''}
           </section>
 
           <!-- Expandable Preferences Form -->

@@ -35,11 +35,7 @@ export async function updateProfile(payload) {
 export function renderAuthNav(container, session) {
   if (!container) return;
   if (session?.authenticated && session.user) {
-    const adminLink = session.user.role === 'admin'
-      ? `<a class="btn btn-ghost" href="/admin/index.html">Admin</a>`
-      : '';
     container.innerHTML = `
-      ${adminLink}
       <a class="btn btn-ghost" href="/history.html">History</a>
       <a class="btn btn-secondary" href="/profile.html">${escapeHtml(session.user.fullName || session.user.email)}</a>
     `;

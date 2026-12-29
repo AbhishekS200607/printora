@@ -37,12 +37,8 @@ export async function initHomePage() {
   function renderFooterNav(sess) {
     if (!footerNav) return;
     if (sess?.authenticated && sess.user) {
-      const adminHtml = sess.user.role === 'admin'
-        ? `<a href="/admin/index.html" class="btn btn-ghost">Admin</a>`
-        : '';
       footerNav.innerHTML = `
         <a href="/history.html" class="btn btn-ghost">My Prints</a>
-        ${adminHtml}
         <a href="/profile.html" class="btn btn-ghost">${escapeHtml(sess.user.fullName || sess.user.email)}</a>
       `;
     } else {
