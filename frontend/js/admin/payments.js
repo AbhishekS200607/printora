@@ -62,22 +62,29 @@ export async function initAdminPayments() {
     document.getElementById('ps-fifo').checked = Boolean(settings.fifoExclusiveSlot);
     document.getElementById('ps-mock').checked = Boolean(settings.allowMockPayments);
 
-    tbody.innerHTML = payments.map((p) => {
+    const sortedPayments = [...payments].sort((a, b) => {
+      const aRev = ['REVIEW_REQUIRED', 'AMOUNT_MISMATCH'].includes(a.status) ? 0 : 1;
+      const bRev = ['REVIEW_REQUIRED', 'AMOUNT_MISMATCH'].includes(b.status) ? 0 : 1;
+      if (aRev !== bRev) return aRev - bRev;
+      return new Date(b.created_at) - new Date(a.created_at);
+    });
+
+    tbody.innerHTML = sortedPayments.map((p) => {
       const needsReview = ['REVIEW_REQUIRED', 'AMOUNT_MISMATCH'].includes(p.status);
       return `
-        <tr>
+        <tr class="${needsReview ? 'row-review' : ''}">
           <td><strong>${escapeHtml(p.order_code || '—')}</strong></td>
           <td style="font-family:var(--font-mono);font-size:0.8rem;">${escapeHtml(p.payment_session_id)}</td>
           <td>${p.queue_position ? `#${p.queue_position} (${escapeHtml(p.slot_status || 'ACTIVE')})` : escapeHtml(p.slot_status || 'DONE')}</td>
           <td><strong>${formatPaise(p.amount_paise)}</strong></td>
           <td><span class="badge ${statusBadgeClass(p.status)}">${escapeHtml(p.status)}</span></td>
-          <td style="font-size:0.825rem;color:var(--text-secondary);max-width:240px;">${escapeHtml(p.failure_reason || '—')}</td>
+          <td style="font-size:0.825rem;color:var(--text-secondary);max-width:260px;">${escapeHtml(p.failure_reason || '—')}</td>
           <td>
-            ${needsReview ? `<button class="btn btn-primary" style="min-height:34px;padding:0 12px;font-size:0.8rem;" data-resolve-pay="${p.id}">Mark as resolved</button>` : `<span style="font-size:0.8rem;color:var(--text-secondary);">${new Date(p.created_at).toLocaleDateString()}</span>`}
+            ${needsReview ? `<button class="btn btn-primary btn-xs" data-resolve-pay="${p.id}">Mark as resolved</button>` : `<span style="font-size:0.8rem;color:var(--text-secondary);">${new Date(p.created_at).toLocaleDateString('en-IN')}</span>`}
           </td>
         </tr>
       `;
-    }).join('') || `<tr><td colspan="7">No payment records yet.</td></tr>`;
+    }).join('') || `<tr><td colspan="7" class="admin-state-box">No payment records yet.</td></tr>`;
 
     tbody.querySelectorAll('[data-resolve-pay]').forEach((btn) => {
       btn.addEventListener('click', async () => {

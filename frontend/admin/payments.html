@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Payments — printora.</title>
+  <title>Payments — printora. Admin</title>
   <link rel="icon" type="image/svg+xml" href="/assets/icons/favicon.svg" />
   <link rel="stylesheet" href="/css/tokens.css" />
   <link rel="stylesheet" href="/css/reset.css" />
@@ -11,145 +11,174 @@
   <link rel="stylesheet" href="/css/components.css" />
   <link rel="stylesheet" href="/css/admin.css" />
 </head>
-<body>
-  <header class="topbar">
-    <div class="container topbar-inner">
-      <a href="/" class="brand" style="gap:8px;"><span class="brand-wordmark">printora<span class="brand-wordmark-dot">.</span></span><span class="badge badge-neutral">Admin</span></a>
-    </div>
-  </header>
-
-  <div class="admin-shell">
-    <aside class="admin-sidebar">
-      <a class="admin-nav-link" href="/admin/index.html">Overview</a>
-      <a class="admin-nav-link" href="/admin/printers.html">Printers & QR</a>
-      <a class="admin-nav-link" href="/admin/jobs.html">Print Jobs</a>
-      <a class="admin-nav-link active" href="/admin/payments.html">Payments</a>
-      <a class="admin-nav-link" href="/admin/pricing.html">Pricing</a>
-      <a class="admin-nav-link" href="/admin/logs.html">Security Logs</a>
-      <a class="admin-nav-link" href="/admin/settings.html">Settings</a>
+<body class="admin-body">
+  <div class="admin-frame">
+    <aside class="admin-rail" aria-label="Admin Navigation">
+      <a href="/admin/index.html" class="admin-rail-brand" title="Printora Admin" aria-label="Printora Admin">p.</a>
+      <nav class="admin-rail-nav">
+        <a class="admin-nav-link" href="/admin/index.html" title="Dashboard" aria-label="Dashboard">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/></svg>
+        </a>
+        <a class="admin-nav-link" href="/admin/jobs.html" title="Print Jobs" aria-label="Print Jobs">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+        </a>
+        <a class="admin-nav-link active" href="/admin/payments.html" title="Payments" aria-label="Payments">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+        </a>
+        <a class="admin-nav-link" href="/admin/printers.html" title="Printers" aria-label="Printers">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+        </a>
+        <a class="admin-nav-link" href="/admin/pricing.html" title="Pricing" aria-label="Pricing">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+        </a>
+        <a class="admin-nav-link" href="/admin/logs.html" title="Security Logs" aria-label="Security Logs">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        </a>
+        <a class="admin-nav-link" href="/admin/settings.html" title="Settings" aria-label="Settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </a>
+      </nav>
+      <button id="admin-logout-btn" type="button" class="admin-rail-logout" title="Sign out" aria-label="Sign out">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+      </button>
     </aside>
 
-    <main class="admin-main stack-lg">
-      <div class="row-between" style="flex-wrap:wrap;">
-        <h1 class="page-title">Payments, FIFO Queue & Reconciliation</h1>
-        <div id="payment-health-pills" class="row-wrap"></div>
-      </div>
-
-      <!-- Dynamic UPI Checkout Configuration -->
-      <section class="card stack-md">
-        <h2 style="font-size:1.05rem;font-weight:700;">Dynamic UPI Checkout Configuration</h2>
-        <form id="upi-config-form" class="row-wrap" style="align-items:flex-end;">
-          <div class="field" style="min-width:200px;">
-            <label class="field-label" for="upi-recipient">Recipient Name</label>
-            <input id="upi-recipient" class="input" type="text" required placeholder="Printora Test Campus" />
+    <div class="admin-workspace">
+      <header class="admin-topbar">
+        <div class="admin-search-pill">
+          <input id="admin-global-search" type="search" placeholder="Search order code or filename…" aria-label="Search order code or filename" />
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        </div>
+        <div class="admin-topbar-right">
+          <div id="payment-health-pills" class="row-wrap"></div>
+          <div class="admin-user-chip">
+            <span class="admin-avatar">A</span>
+            <span id="admin-user-name">Hi, Admin</span>
           </div>
-          <div class="field" style="min-width:200px;">
-            <label class="field-label" for="upi-id">UPI ID (VPA)</label>
-            <input id="upi-id" class="input" type="text" required placeholder="printora.test@okaxis" />
-          </div>
-          <div class="field" style="min-width:150px;">
-            <label class="field-label" for="upi-env">Environment</label>
-            <select id="upi-env" class="select">
-              <option value="test">Test (Sandbox)</option>
-              <option value="live">Live (Bank-Approved Only)</option>
-            </select>
-          </div>
-          <label style="display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer;">
-            <input id="upi-approved" type="checkbox" style="width:18px;height:18px;" />
-            <span>Bank-Approved Merchant</span>
-          </label>
-          <button type="submit" class="btn btn-primary">Save UPI Config</button>
-        </form>
-      </section>
+        </div>
+      </header>
 
-      <!-- Configurable Payment Settings -->
-      <section class="card stack-md">
-        <h2 style="font-size:1.05rem;font-weight:700;">Payment Settings</h2>
-        <form id="payment-settings-form" class="row-wrap" style="align-items:flex-end;">
-          <div class="field" style="min-width:160px;">
-            <label class="field-label" for="ps-ttl">Session Expiry (mins)</label>
-            <input id="ps-ttl" class="input" type="number" min="1" max="60" value="10" />
-          </div>
-          <label style="display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer;">
-            <input id="ps-fifo" type="checkbox" checked style="width:18px;height:18px;" />
-            <span>FIFO Exclusive Active Slot</span>
-          </label>
-          <label style="display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer;">
-            <input id="ps-mock" type="checkbox" checked style="width:18px;height:18px;" />
-            <span>Allow Synthetic Payments</span>
-          </label>
-          <button type="submit" class="btn btn-primary">Save Settings</button>
-        </form>
-      </section>
-
-      <!-- Payment Sessions Table -->
-      <section class="card stack-sm table-wrap">
-        <h2 style="font-size:1.05rem;font-weight:700;">Payment Sessions</h2>
-        <table class="data-table">
-          <thead>
-            <tr><th>Order</th><th>Session ID</th><th>FIFO Slot</th><th>Amount</th><th>Status</th><th>Reason</th><th>Action</th></tr>
-          </thead>
-          <tbody id="admin-payments-body"></tbody>
-        </table>
-      </section>
-
-      <!-- Gmail Test-Mailbox Observer (OAuth 2.0 + Independent Reconciliation) -->
-      <section class="card stack-md">
-        <div class="row-between" style="flex-wrap:wrap;">
+      <main class="admin-main">
+        <div class="admin-page-head">
           <div>
-            <h2 style="font-size:1.05rem;font-weight:700;">Gmail Test-Mailbox Observer (OAuth 2.0)</h2>
-            <p id="gmail-status-text" style="font-size:0.875rem;color:var(--text-secondary);">Checking Gmail OAuth status...</p>
-          </div>
-          <div class="row-wrap">
-            <button id="gmail-connect-btn" type="button" class="btn btn-secondary">Connect Test Gmail (OAuth 2.0)</button>
-            <button id="gmail-poll-btn" type="button" class="btn btn-primary">Poll Test Mailbox</button>
+            <h1 class="admin-page-title">Payments &amp; Reconciliation</h1>
+            <p class="admin-page-sub">Review-required payments appear first, followed by recent sessions and Gmail observations.</p>
           </div>
         </div>
-        <form id="gmail-settings-form" class="row-wrap" style="align-items:flex-end;">
-          <div class="field" style="min-width:200px;">
-            <label class="field-label" for="gm-query">Gmail Search Query</label>
-            <input id="gm-query" class="input" type="text" value="is:unread" />
-          </div>
-          <div class="field" style="min-width:170px;">
-            <label class="field-label" for="gm-grace">Delayed Grace (mins)</label>
-            <input id="gm-grace" class="input" type="number" min="1" max="120" value="15" />
-          </div>
-          <button type="submit" class="btn btn-secondary">Save Observer Config</button>
-        </form>
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead>
-              <tr><th>Message ID</th><th>UTR</th><th>Sender</th><th>Amount</th><th>Tx Time</th><th>Status</th><th>Action</th></tr>
-            </thead>
-            <tbody id="gmail-obs-body"></tbody>
-          </table>
-        </div>
-      </section>
 
-      <!-- Synthetic Observation & Reconciliation -->
-      <section class="card stack-md">
-        <h2 style="font-size:1.05rem;font-weight:700;">Synthetic Transaction Observation & Reconciliation</h2>
-        <form id="observe-form" class="row-wrap" style="align-items:flex-end;">
-          <div class="field" style="min-width:180px;">
-            <label class="field-label" for="obs-tx-id">Synthetic Tx ID</label>
-            <input id="obs-tx-id" class="input" type="text" placeholder="SYN-TX-1001" required />
-          </div>
-          <div class="field" style="min-width:160px;">
-            <label class="field-label" for="obs-amount">Observed Amount (paise)</label>
-            <input id="obs-amount" class="input" type="number" min="100" step="50" value="400" required />
-          </div>
-          <button type="submit" class="btn btn-secondary">Observe & Reconcile (FIFO)</button>
-        </form>
-        <div class="table-wrap">
+        <section class="admin-card stack-sm table-wrap">
+          <h2 class="admin-card-title">Payment Sessions</h2>
           <table class="data-table">
             <thead>
-              <tr><th>Tx ID</th><th>Source</th><th>Observed</th><th>Reconciliation</th><th>Notes</th><th>Time</th></tr>
+              <tr><th>Order</th><th>Session ID</th><th>FIFO Slot</th><th>Amount</th><th>Status</th><th>Reason</th><th>Action</th></tr>
             </thead>
-            <tbody id="reconciliation-body"></tbody>
+            <tbody id="admin-payments-body">
+              <tr><td colspan="7" class="admin-state-box">Loading payment sessions…</td></tr>
+            </tbody>
           </table>
-        </div>
-      </section>
-    </main>
+        </section>
+
+        <section class="admin-card stack-md">
+          <h2 class="admin-card-title">Dynamic UPI Checkout Configuration</h2>
+          <form id="upi-config-form" class="row-wrap" style="align-items:flex-end;">
+            <div class="field" style="min-width:200px;">
+              <label class="field-label" for="upi-recipient">Recipient Name</label>
+              <input id="upi-recipient" class="input" type="text" required placeholder="Printora Test Campus" />
+            </div>
+            <div class="field" style="min-width:200px;">
+              <label class="field-label" for="upi-id">UPI ID (VPA)</label>
+              <input id="upi-id" class="input" type="text" required placeholder="printora.test@okaxis" />
+            </div>
+            <div class="field" style="min-width:150px;">
+              <label class="field-label" for="upi-env">Environment</label>
+              <select id="upi-env" class="select">
+                <option value="test">Test (Sandbox)</option>
+                <option value="live">Live (Bank-Approved Only)</option>
+              </select>
+            </div>
+            <label style="display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer;">
+              <input id="upi-approved" type="checkbox" style="width:18px;height:18px;" />
+              <span>Bank-Approved Merchant</span>
+            </label>
+            <button type="submit" class="btn btn-primary">Save UPI Config</button>
+          </form>
+        </section>
+
+        <section class="admin-card stack-md">
+          <h2 class="admin-card-title">Payment Settings</h2>
+          <form id="payment-settings-form" class="row-wrap" style="align-items:flex-end;">
+            <div class="field" style="min-width:160px;">
+              <label class="field-label" for="ps-ttl">Session Expiry (mins)</label>
+              <input id="ps-ttl" class="input" type="number" min="1" max="60" value="10" />
+            </div>
+            <label style="display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer;">
+              <input id="ps-fifo" type="checkbox" checked style="width:18px;height:18px;" />
+              <span>FIFO Exclusive Active Slot</span>
+            </label>
+            <label style="display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer;">
+              <input id="ps-mock" type="checkbox" checked style="width:18px;height:18px;" />
+              <span>Allow Synthetic Payments</span>
+            </label>
+            <button type="submit" class="btn btn-primary">Save Settings</button>
+          </form>
+        </section>
+
+        <section class="admin-card stack-md">
+          <div class="row-between" style="flex-wrap:wrap;">
+            <div>
+              <h2 class="admin-card-title">Gmail Test-Mailbox Observer (OAuth 2.0)</h2>
+              <p id="gmail-status-text" style="font-size:0.875rem;color:var(--text-secondary);">Checking Gmail OAuth status...</p>
+            </div>
+            <div class="row-wrap">
+              <button id="gmail-connect-btn" type="button" class="btn btn-secondary">Connect Test Gmail (OAuth 2.0)</button>
+              <button id="gmail-poll-btn" type="button" class="btn btn-primary">Poll Test Mailbox</button>
+            </div>
+          </div>
+          <form id="gmail-settings-form" class="row-wrap" style="align-items:flex-end;">
+            <div class="field" style="min-width:200px;">
+              <label class="field-label" for="gm-query">Gmail Search Query</label>
+              <input id="gm-query" class="input" type="text" value="is:unread" />
+            </div>
+            <div class="field" style="min-width:170px;">
+              <label class="field-label" for="gm-grace">Delayed Grace (mins)</label>
+              <input id="gm-grace" class="input" type="number" min="1" max="120" value="15" />
+            </div>
+            <button type="submit" class="btn btn-secondary">Save Observer Config</button>
+          </form>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr><th>Message ID</th><th>UTR</th><th>Sender</th><th>Amount</th><th>Tx Time</th><th>Status</th><th>Action</th></tr>
+              </thead>
+              <tbody id="gmail-obs-body"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="admin-card stack-md">
+          <h2 class="admin-card-title">Synthetic Transaction Observation &amp; Reconciliation</h2>
+          <form id="observe-form" class="row-wrap" style="align-items:flex-end;">
+            <div class="field" style="min-width:180px;">
+              <label class="field-label" for="obs-tx-id">Synthetic Tx ID</label>
+              <input id="obs-tx-id" class="input" type="text" placeholder="SYN-TX-1001" required />
+            </div>
+            <div class="field" style="min-width:160px;">
+              <label class="field-label" for="obs-amount">Observed Amount (paise)</label>
+              <input id="obs-amount" class="input" type="number" min="100" step="50" value="400" required />
+            </div>
+            <button type="submit" class="btn btn-secondary">Observe &amp; Reconcile (FIFO)</button>
+          </form>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr><th>Tx ID</th><th>Source</th><th>Observed</th><th>Reconciliation</th><th>Notes</th><th>Time</th></tr>
+              </thead>
+              <tbody id="reconciliation-body"></tbody>
+            </table>
+          </div>
+        </section>
+      </main>
+    </div>
   </div>
 
   <script type="module">
