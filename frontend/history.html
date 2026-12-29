@@ -24,7 +24,7 @@
 
     <!-- Filter Pills -->
     <div id="jobs-filter-bar" style="display:flex;gap:8px;overflow-x:auto;padding-bottom:2px;" role="tablist" aria-label="Filter print jobs">
-      <button type="button" class="btn btn-dark" data-filter="all" style="min-height:38px;padding:0 16px;font-size:0.86rem;">All</button>
+      <button type="button" class="btn btn-primary" data-filter="all" style="min-height:38px;padding:0 16px;font-size:0.86rem;">All</button>
       <button type="button" class="btn btn-secondary" data-filter="active" style="min-height:38px;padding:0 16px;font-size:0.86rem;">Active</button>
       <button type="button" class="btn btn-secondary" data-filter="done" style="min-height:38px;padding:0 16px;font-size:0.86rem;">Done</button>
       <button type="button" class="btn btn-secondary" data-filter="cancelled" style="min-height:38px;padding:0 16px;font-size:0.86rem;">Cancelled</button>
@@ -126,7 +126,7 @@
       btn.addEventListener('click', () => {
         currentFilter = btn.getAttribute('data-filter');
         filterButtons.forEach((b) => {
-          b.className = b === btn ? 'btn btn-dark' : 'btn btn-secondary';
+          b.className = b === btn ? 'btn btn-primary' : 'btn btn-secondary';
         });
         renderJobs();
       });

@@ -40,8 +40,11 @@
 .btn-primary { background: var(--primary); color: var(--primary-ink); }
 .btn-primary:hover:not(:disabled) { background: var(--primary-hover); }
 
-.btn-dark { background: var(--surface-dark); color: var(--text-on-dark); }
-.btn-dark:hover:not(:disabled) { background: var(--surface-dark-elevated); }
+.btn-dark { background: var(--surface); border-color: var(--border); color: var(--text); }
+.btn-dark:hover:not(:disabled) { background: var(--surface-muted); }
+
+[data-theme="dark"] .btn-dark { background: var(--surface-dark); border-color: var(--border-dark); color: var(--text-on-dark); }
+[data-theme="dark"] .btn-dark:hover:not(:disabled) { background: var(--surface-dark-elevated); }
 
 .btn-secondary { background: var(--surface-soft); border-color: var(--border); color: var(--text); }
 .btn-secondary:hover:not(:disabled) { background: var(--border); }
@@ -292,23 +295,24 @@
   font-weight: 700;
 }
 
-/* Slide to Confirm (Orange Thumb on Black Track) */
+/* Slide to Confirm (Orange Thumb on Soft Peach / Dark Track) */
 .slider-confirm {
   position: relative;
   height: 58px;
   border-radius: var(--radius-full);
-  background: var(--surface-dark);
-  border: 1px solid var(--border-dark);
+  background: var(--slider-track-bg);
+  border: 1px solid var(--slider-track-border);
   overflow: hidden;
   user-select: none;
   touch-action: none;
+  box-shadow: var(--shadow-sm);
 }
 
 .slider-fill {
   position: absolute;
   inset: 0 auto 0 0;
   width: 0%;
-  background: rgba(255, 107, 0, 0.30);
+  background: rgba(242, 107, 15, 0.25);
   border-radius: var(--radius-full);
 }
 
@@ -319,7 +323,7 @@
   place-items: center;
   font-weight: 700;
   font-size: 0.95rem;
-  color: var(--text-on-dark);
+  color: var(--slider-track-text);
   pointer-events: none;
   padding-left: 34px;
 }
