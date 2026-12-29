@@ -53,6 +53,10 @@
         <rect x="7" y="13" width="10" height="5" rx="1" fill="var(--primary)" stroke="none"/>
         <text x="12" y="17" text-anchor="middle" fill="#0D0D0D" font-size="4.5" font-weight="800" font-family="sans-serif" stroke="none">PDF</text>
       </svg>
+      <div id="upload-mode-segments" class="capsule-group" role="group" aria-label="Upload mode">
+        <button type="button" class="capsule-btn" data-upload-mode="single" aria-pressed="true">Single file</button>
+        <button type="button" class="capsule-btn" data-upload-mode="multi" aria-pressed="false">Merge multiple</button>
+      </div>
       <div class="row-wrap" style="justify-content:center;gap:8px;">
         <button id="choose-pdf-btn" type="button" class="btn btn-primary" style="padding:0 22px;font-weight:700;">
           Choose Files
@@ -61,10 +65,6 @@
           Take Photo
         </button>
       </div>
-      <label style="display:inline-flex;align-items:center;gap:8px;font-size:0.84rem;font-weight:600;cursor:pointer;">
-        <input id="multi-file-toggle" type="checkbox" style="width:16px;height:16px;accent-color:var(--primary);" />
-        <span>Add multiple files one-by-one before printing</span>
-      </label>
       <span id="max-size-label" style="font-size:0.84rem;color:var(--text-secondary);">PDF, PNG, JPG, WebP, DOCX, PPTX up to 20 MB</span>
     </section>
 
@@ -75,7 +75,8 @@
           <div id="file-queue-summary" style="font-size:0.84rem;color:var(--text-secondary);"></div>
         </div>
         <div class="row-wrap" style="gap:6px;">
-          <button id="add-more-btn" type="button" class="btn btn-secondary" style="min-height:36px;padding:0 12px;font-size:0.82rem;">+ Add more</button>
+          <button id="add-more-btn" type="button" class="btn btn-secondary" style="min-height:36px;padding:0 12px;font-size:0.82rem;">+ Add file</button>
+          <button id="add-photo-btn" type="button" class="btn btn-secondary" style="min-height:36px;padding:0 12px;font-size:0.82rem;">+ Photo</button>
           <button id="clear-queue-btn" type="button" class="btn btn-secondary" style="min-height:36px;padding:0 12px;font-size:0.82rem;">Clear</button>
         </div>
       </div>

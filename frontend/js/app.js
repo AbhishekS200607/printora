@@ -154,9 +154,11 @@ export async function initHomePage() {
   const mergeUploadBtn = document.getElementById('merge-upload-btn');
   const clearQueueBtn = document.getElementById('clear-queue-btn');
   const addMoreBtn = document.getElementById('add-more-btn');
+  const addPhotoBtn = document.getElementById('add-photo-btn');
   const takePhotoBtn = document.getElementById('take-photo-btn');
   const cameraInput = document.getElementById('camera-file-input');
-  const multiToggle = document.getElementById('multi-file-toggle');
+  const modeSegments = document.getElementById('upload-mode-segments');
+  let uploadMode = 'single';
   const mergeQueue = [];
 
   function isOfficeDoc(file) {
@@ -266,8 +268,8 @@ export async function initHomePage() {
       return;
     }
 
-    // Single PDF/image fast path when no merge queue is active and multi-file mode is off
-    const forceQueue = Boolean(multiToggle?.checked);
+    // Single PDF/image fast path when no merge queue is active and single-file mode is selected
+    const forceQueue = uploadMode === 'multi';
     if (files.length === 1 && mergeQueue.length === 0 && !forceQueue) {
       const file = files[0];
       const isPdf = file.name.toLowerCase().endsWith('.pdf') || file.type === 'application/pdf';
@@ -325,9 +327,21 @@ export async function initHomePage() {
     e.stopPropagation();
     fileInput.click();
   });
-  multiToggle?.addEventListener('click', (e) => e.stopPropagation());
+  addPhotoBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    cameraInput?.click();
+  });
+  modeSegments?.querySelectorAll('button[data-upload-mode]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      uploadMode = btn.dataset.uploadMode;
+      modeSegments.querySelectorAll('button[data-upload-mode]').forEach((x) => {
+        x.setAttribute('aria-pressed', String(x === btn));
+      });
+    });
+  });
   dropzone.addEventListener('click', (e) => {
-    if (e.target.closest('label, input, button')) return;
+    if (e.target.closest('label, input, button, .capsule-group')) return;
     fileInput.click();
   });
   dropzone.addEventListener('dragover', (e) => {
