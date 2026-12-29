@@ -2,6 +2,7 @@ import Fastify from 'fastify';
 import cookie from '@fastify/cookie';
 import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
+import compress from '@fastify/compress';
 import multipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
 import path from 'node:path';
@@ -50,6 +51,12 @@ export async function buildApp({ logger = false } = {}) {
     secret: env.cookieSecret
   });
 
+  await app.register(compress, {
+    global: true,
+    threshold: 1024,
+    customTypes: /^(?!text\/event-stream)(text\/|application\/(json|javascript|xml)|image\/svg\+xml)/
+  });
+
   await app.register(multipart, {
     limits: {
       fileSize: (env.maxPdfSizeMb + 1) * 1024 * 1024,
@@ -87,17 +94,21 @@ export async function buildApp({ logger = false } = {}) {
   await app.register(adminRoutes);
   await app.register(realtimeRoutes);
 
-  // Same-origin frontend static serving with browser caching for CSS/JS/assets
+  // Same-origin frontend static serving: long-cache only versioned filenames, otherwise revalidate (304)
   const frontendDir = path.resolve(__dirname, '../../frontend');
   await app.register(fastifyStatic, {
     root: frontendDir,
     prefix: '/',
     index: ['index.html'],
+    cacheControl: false,
+    etag: true,
+    lastModified: true,
     setHeaders(res, filePath) {
-      if (/\.(css|js|svg|png|woff2?)$/i.test(filePath)) {
-        res.setHeader('Cache-Control', 'public, max-age=300');
+      const isVersioned = /\.[a-f0-9]{8,}\.(css|js|svg|png|woff2?)$/i.test(filePath);
+      if (isVersioned) {
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
       } else {
-        res.setHeader('Cache-Control', 'no-cache');
+        res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
       }
     }
   });
