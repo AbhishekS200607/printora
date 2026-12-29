@@ -1,6 +1,7 @@
-const CACHE_NAME = 'printora-shell-v2';
+const CACHE_NAME = 'printora-shell-v3';
 const CORE_SHELL = [
   '/',
+  '/landing.html',
   '/index.html',
   '/upload.html',
   '/css/app.bundle.css',

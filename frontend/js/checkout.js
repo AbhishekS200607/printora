@@ -14,7 +14,7 @@ export async function initCheckoutPage() {
   const params = new URLSearchParams(window.location.search);
   const jobId = params.get('jobId');
   if (!jobId) {
-    window.location.href = '/';
+    window.location.href = '/index.html';
     return;
   }
 
@@ -240,7 +240,7 @@ export async function initCheckoutPage() {
 
   cancelBtn.addEventListener('click', async () => {
     if (currentJob && !['DRAFT', 'VALIDATED', 'AWAITING_PAYMENT', 'QUEUED'].includes(currentJob.status)) {
-      window.location.href = '/';
+      window.location.href = '/index.html';
       return;
     }
     const ok = await showModal({
@@ -253,11 +253,11 @@ export async function initCheckoutPage() {
     cancelBtn.disabled = true;
     try {
       await apiFetch(`/jobs/${jobId}/cancel`, { method: 'POST' });
-      window.location.href = '/';
+      window.location.href = '/index.html';
     } catch (err) {
       cancelBtn.disabled = false;
       if (err.status === 409) {
-        window.location.href = '/';
+        window.location.href = '/index.html';
         return;
       }
       notify('ERROR', 'Cancel failed', err.message);

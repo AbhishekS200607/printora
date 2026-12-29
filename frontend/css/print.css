@@ -2,18 +2,36 @@
   .topbar,
   .no-print,
   .toast-container,
-  .sticky-bottom-bar {
+  .sticky-bottom-bar,
+  #status-hero,
+  #status-timeline,
+  #pages-progress-row,
+  #collect-card {
     display: none !important;
   }
 
   body {
     background: #FFFFFF;
     color: #000000;
-    padding: 0;
+    padding: 16px;
   }
 
-  .card {
-    border: 1px solid #CCCCCC;
-    box-shadow: none;
+  .mobile-shell {
+    max-width: 420px !important;
+    margin: 0 auto !important;
+    padding: 0 !important;
+  }
+
+  .card,
+  .receipt-ticket {
+    border: 1.5px solid #222222 !important;
+    box-shadow: none !important;
+    background: #FFFFFF !important;
+    color: #000000 !important;
+  }
+
+  .receipt-total-bar {
+    background: #F4F4F4 !important;
+    border-color: #999999 !important;
   }
 }

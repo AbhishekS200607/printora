@@ -2,7 +2,7 @@
   "name": "Printora",
   "short_name": "Printora",
   "description": "Self-service QR printing — upload PDFs or images, configure layout, and collect without the queue.",
-  "start_url": "/",
+  "start_url": "/index.html",
   "scope": "/",
   "display": "standalone",
   "theme_color": "#F26B0F",

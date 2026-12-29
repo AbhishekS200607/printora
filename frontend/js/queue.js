@@ -32,7 +32,7 @@ export async function initStatusPage() {
   const params = new URLSearchParams(window.location.search);
   const jobId = params.get('jobId');
   if (!jobId) {
-    window.location.href = '/';
+    window.location.href = '/index.html';
     return;
   }
 
@@ -124,7 +124,7 @@ export async function initStatusPage() {
 
     // Actions
     actionsEl.innerHTML = `
-      <a href="/" class="btn btn-primary btn-block">Done</a>
+      <a href="/index.html" class="btn btn-primary btn-block">Done</a>
       <div class="row-wrap" style="justify-content:center;">
         ${receipt ? `<button type="button" id="print-receipt-btn" class="btn btn-ghost">Print Receipt</button>` : ''}
         ${canCancel ? `<button type="button" id="cancel-job-btn" class="btn btn-ghost" style="color:var(--error);">Cancel Job</button>` : ''}
@@ -150,22 +150,81 @@ export async function initStatusPage() {
     });
 
     if (receipt) {
+      const colorText = job.color_mode === 'auto'
+        ? `Smart Split (${job.color_pages_count || 0}C / ${job.bw_pages_count || 0}B&W)`
+        : (job.color_mode === 'color' ? 'Colour' : 'B&W');
+      const sidesText = job.duplex ? 'Double-sided' : 'Single-sided';
+      const nUpText = `${job.pages_per_sheet || 1}-up`;
+      const orientText = (job.orientation || 'portrait') === 'landscape' ? 'Landscape' : 'Portrait';
+      const statusBadge = receipt.summary_json?.statusLabel || (receipt.is_simulated ? 'Demo Paid' : 'Paid');
+      const paymentMethod = receipt.is_simulated
+        ? 'Demo Checkout (Simulated)'
+        : (payment?.utr ? `UPI · UTR ${payment.utr}` : 'UPI Payment');
+
       receiptEl.style.display = 'flex';
       receiptEl.innerHTML = `
-        <div class="row-between" style="flex-wrap:wrap;gap:8px;">
+        <div class="receipt-head">
           <div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;">
-            <span class="brand-wordmark" style="font-size:1.15rem;white-space:nowrap;">printora<span class="brand-wordmark-dot">.</span></span>
+            <span class="brand-wordmark" style="font-size:1.2rem;white-space:nowrap;">printora<span class="brand-wordmark-dot">.</span></span>
             <span class="brand-tagline">Printing, Simplified.</span>
           </div>
-          <span class="demo-pill" style="font-size:0.75rem;padding:2px 10px;">${escapeHtml(receipt.summary_json?.statusLabel || (receipt.is_simulated ? 'Demo' : 'Paid'))}</span>
+          <span class="demo-pill" style="font-size:0.74rem;padding:3px 10px;">${escapeHtml(statusBadge)}</span>
         </div>
-        <div class="row-between" style="font-size:0.875rem;">
-          <strong>Receipt ${escapeHtml(receipt.receipt_number)}</strong>
-          <strong>${formatPaise(receipt.amount_paise)}</strong>
+
+        <hr class="receipt-divider" />
+
+        <div class="receipt-meta-grid">
+          <div>
+            <span class="receipt-meta-label">Receipt No</span>
+            <span class="receipt-meta-value">${escapeHtml(receipt.receipt_number)}</span>
+          </div>
+          <div style="text-align:right;">
+            <span class="receipt-meta-label">Order Code</span>
+            <span class="receipt-meta-value">${escapeHtml(job.order_code || '—')}</span>
+          </div>
+          <div>
+            <span class="receipt-meta-label">Issued</span>
+            <span class="receipt-meta-value">${escapeHtml(formatIndianDateTime(receipt.issued_at))}</span>
+          </div>
+          <div style="text-align:right;">
+            <span class="receipt-meta-label">Station</span>
+            <span class="receipt-meta-value">${escapeHtml(printer?.station_code || printer?.name || '—')}</span>
+          </div>
         </div>
-        <div class="row-between" style="font-size:0.85rem;color:var(--text-secondary);">
-          <span>${escapeHtml(job.document_name)}</span>
-          <span>${escapeHtml(formatIndianDateTime(receipt.issued_at))}</span>
+
+        <hr class="receipt-divider" />
+
+        <div class="receipt-rows">
+          <div class="receipt-row">
+            <span class="receipt-row-label">Document</span>
+            <span class="receipt-row-value">${escapeHtml(job.document_name)}</span>
+          </div>
+          <div class="receipt-row">
+            <span class="receipt-row-label">Pages &amp; Copies</span>
+            <span class="receipt-row-value">${totalPages} page${totalPages === 1 ? '' : 's'} × ${job.copies || 1} cop${(job.copies || 1) === 1 ? 'y' : 'ies'}</span>
+          </div>
+          <div class="receipt-row">
+            <span class="receipt-row-label">Colour</span>
+            <span class="receipt-row-value">${escapeHtml(colorText)}</span>
+          </div>
+          <div class="receipt-row">
+            <span class="receipt-row-label">Layout</span>
+            <span class="receipt-row-value">${escapeHtml(`${sidesText} · ${nUpText} · ${orientText} · ${job.paper_size || 'A4'}`)}</span>
+          </div>
+          <div class="receipt-row">
+            <span class="receipt-row-label">Payment</span>
+            <span class="receipt-row-value">${escapeHtml(paymentMethod)}</span>
+          </div>
+        </div>
+
+        <div class="receipt-total-bar">
+          <span class="receipt-total-label">Total Paid</span>
+          <span class="receipt-total-amount">${formatPaise(receipt.amount_paise)}</span>
+        </div>
+
+        <div class="receipt-foot">
+          <div class="receipt-barcode" aria-hidden="true"></div>
+          <span>${escapeHtml(printer?.name || 'Printora Station')}${printer?.location ? ` · ${escapeHtml(printer.location)}` : ''}</span>
         </div>
       `;
     }

@@ -27,6 +27,17 @@ export async function buildApp({ logger = false } = {}) {
     trustProxy: true
   });
 
+  // Allow empty JSON bodies (e.g., Catalyst gateway may add Content-Type: application/json on bodyless POSTs)
+  app.addContentTypeParser('application/json', { parseAs: 'string' }, (_req, body, done) => {
+    if (!body || !body.trim()) return done(null, {});
+    try {
+      done(null, JSON.parse(body));
+    } catch (err) {
+      err.statusCode = 400;
+      done(err, undefined);
+    }
+  });
+
   app.setErrorHandler(errorHandler);
 
   await app.register(helmet, {
@@ -111,7 +122,7 @@ export async function buildApp({ logger = false } = {}) {
   await app.register(fastifyStatic, {
     root: frontendDir,
     prefix: '/',
-    index: ['index.html'],
+    index: ['landing.html'],
     cacheControl: false,
     etag: true,
     lastModified: true,

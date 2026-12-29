@@ -83,7 +83,7 @@
           document.getElementById('fullName').value.trim()
         );
         notify('SUCCESS', 'Account created', 'You are now signed in.');
-        window.location.href = '/';
+        window.location.href = '/index.html';
       } catch (err) {
         errEl.textContent = err.message || 'Could not create account.';
         form.classList.add('shake');
@@ -95,7 +95,7 @@
 
     document.getElementById('guest-continue-link').addEventListener('click', async () => {
       await ensureGuestOrUserSession();
-      window.location.href = '/';
+      window.location.href = '/index.html';
     });
   </script>
 </body>

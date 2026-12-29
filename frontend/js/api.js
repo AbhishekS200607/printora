@@ -13,8 +13,14 @@ export class ApiClientError extends Error {
 export async function apiFetch(path, options = {}) {
   const url = path.startsWith('http') ? path : `${CONFIG.API_BASE}${path}`;
   const headers = { ...(options.headers || {}) };
+  const method = (options.method || 'GET').toUpperCase();
+  let body = options.body;
 
-  if (options.body && !(options.body instanceof FormData) && !headers['Content-Type']) {
+  if (body === undefined && (method === 'POST' || method === 'PUT' || method === 'PATCH')) {
+    body = {};
+  }
+
+  if (body !== undefined && !(body instanceof FormData) && !headers['Content-Type']) {
     headers['Content-Type'] = 'application/json';
   }
 
@@ -24,9 +30,9 @@ export async function apiFetch(path, options = {}) {
       credentials: 'include',
       ...options,
       headers,
-      body: options.body && !(options.body instanceof FormData) && typeof options.body !== 'string'
-        ? JSON.stringify(options.body)
-        : options.body
+      body: body !== undefined && !(body instanceof FormData) && typeof body !== 'string'
+        ? JSON.stringify(body)
+        : body
     });
   } catch {
     throw new ApiClientError({
@@ -78,7 +84,7 @@ export async function ensureGuestOrUserSession() {
   const me = await apiFetch('/auth/me');
   let resolved = me;
   if (me.mode === 'anonymous') {
-    const guest = await apiFetch('/auth/guest', { method: 'POST' });
+    const guest = await apiFetch('/auth/guest', { method: 'POST', body: {} });
     resolved = { authenticated: false, mode: 'guest', sessionId: guest.sessionId };
   }
   try {

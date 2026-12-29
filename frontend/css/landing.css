@@ -60,10 +60,13 @@ img { display: block; max-width: 100%; height: auto; }
 /* Peach Hero Panel with Notched Top-Left Logo Tab & Notched Bottom-Right CTA */
 .peach-hero {
   position: relative;
-  background: var(--peach);
+  background:
+    radial-gradient(circle at 76% 24%, rgba(255, 255, 255, 0.72), transparent 52%),
+    radial-gradient(circle at 18% 82%, rgba(242, 107, 15, 0.16), transparent 46%),
+    linear-gradient(135deg, #FFE6D6 0%, #FFD6BA 54%, #FFE8D9 100%);
   border-radius: 0 26px 0 26px;
   overflow: hidden;
-  padding: 0 28px 36px;
+  padding: 0 28px 40px;
   margin-bottom: 14px;
 }
 
@@ -190,8 +193,8 @@ img { display: block; max-width: 100%; height: auto; }
   position: relative;
   z-index: 3;
   display: grid;
-  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
-  gap: 36px;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  gap: 28px;
   align-items: center;
   padding: 4px 16px 24px;
 }
@@ -203,14 +206,22 @@ img { display: block; max-width: 100%; height: auto; }
 }
 .hero-art img {
   width: 100%;
-  max-width: 580px;
-  filter: drop-shadow(0 20px 36px rgba(30, 30, 30, 0.14));
+  max-width: 640px;
+  filter: drop-shadow(0 24px 42px rgba(30, 30, 30, 0.16));
+}
+
+.hero-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
 }
 
 .hero-title {
-  font-size: clamp(2.6rem, 5.2vw, 4.9rem);
+  font-family: 'Bricolage Grotesque', 'Inter', sans-serif;
+  font-size: clamp(3rem, 5.8vw, 5.4rem);
   font-weight: 800;
-  line-height: 1.02;
+  line-height: 0.96;
+  letter-spacing: -0.035em;
   color: var(--ink);
   margin-bottom: 16px;
 }
@@ -220,7 +231,7 @@ img { display: block; max-width: 100%; height: auto; }
   font-weight: 500;
   color: var(--ink);
   opacity: 0.86;
-  max-width: 520px;
+  max-width: 480px;
 }
 
 /* Notched Bottom-Right CTA Button (smooth curved S-cutout like reference) */
@@ -517,15 +528,54 @@ img { display: block; max-width: 100%; height: auto; }
 .landing-footer {
   background: var(--ink);
   color: var(--white);
-  padding: 28px 0;
+  padding: 48px 0 28px;
 }
-.footer-inner {
+.footer-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) repeat(2, minmax(0, 1fr));
+  gap: 32px;
+  padding-bottom: 28px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+.footer-logo {
+  font-family: 'Unbounded', sans-serif;
+  font-weight: 800;
+  font-size: 1.3rem;
+  margin-bottom: 10px;
+}
+.footer-desc {
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 0.92rem;
+  max-width: 360px;
+  line-height: 1.6;
+}
+.footer-col {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 0.9rem;
+}
+.footer-col-title {
+  font-weight: 700;
+  color: var(--white);
+  margin-bottom: 4px;
+}
+.footer-col a {
+  color: rgba(255, 255, 255, 0.74);
+  transition: color 160ms ease;
+}
+.footer-col a:hover {
+  color: var(--orange);
+}
+.footer-bottom {
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 14px;
-  font-size: 0.92rem;
+  gap: 12px;
+  padding-top: 20px;
+  font-size: 0.85rem;
+  color: rgba(255, 255, 255, 0.65);
 }
 
 /* Gentle Scroll Reveal */
@@ -585,9 +635,10 @@ img { display: block; max-width: 100%; height: auto; }
     color: var(--orange);
   }
   .hero-grid { grid-template-columns: 1fr; text-align: center; padding-bottom: 58px; }
+  .hero-copy { align-items: center; }
   .hero-sub { margin: 0 auto; }
-  .hero-art img { max-width: 300px; }
-  .bento-grid, .grid-2, .grid-3, .grid-4, .grid-5, .faq-list { grid-template-columns: 1fr; }
+  .hero-art img { max-width: 320px; }
+  .bento-grid, .grid-2, .grid-3, .grid-4, .grid-5, .faq-list, .footer-grid { grid-template-columns: 1fr; }
   .arch-arrow { transform: rotate(90deg); width: 100%; text-align: center; }
 }
 

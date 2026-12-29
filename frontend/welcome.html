@@ -70,7 +70,7 @@
       try {
         await ensureGuestOrUserSession();
         sessionStorage.setItem('printora_welcomed', '1');
-        window.location.href = '/';
+        window.location.href = '/index.html';
       } catch (err) {
         errEl.textContent = err.message || 'Could not start guest session. Please retry.';
         guestBtn.disabled = false;

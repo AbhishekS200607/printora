@@ -19,6 +19,11 @@ temp/
 uploads/
 .tmp-storage/
 
+# Catalyst local deploy artifacts & secrets
+.catalystrc
+catalyst.json
+appsail/
+
 # OS & Editor
 .DS_Store
 Thumbs.db
