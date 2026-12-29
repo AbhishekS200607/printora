@@ -7,6 +7,7 @@ import { uploadPdfWithProgress } from './upload.js';
 import { openBottomSheet } from './components/bottom-sheet.js';
 import { renderProgress } from './components/progress.js';
 import { getStationDisplay } from './station.js';
+import { isSupportedImageFile, convertImageFileToPdf } from './image-to-pdf.js';
 
 export async function initHomePage() {
   initOfflineBanner();
@@ -85,7 +86,7 @@ export async function initHomePage() {
       ]);
       printers = list;
       maxPdfSizeMb = pricing.maxPdfSizeMb || 20;
-      maxSizeLabel.textContent = `PDF files up to ${maxPdfSizeMb} MB`;
+      maxSizeLabel.textContent = `PDF, PNG, JPG, or WebP up to ${maxPdfSizeMb} MB`;
 
       selectedPrinter =
         printers.find((p) => p.station_code.toUpperCase() === requestedCode.toUpperCase()) ||
@@ -152,8 +153,10 @@ export async function initHomePage() {
       notify('ERROR', 'Station offline', 'This station is offline. Switch to an online station to upload.');
       return;
     }
-    if (!file.name.toLowerCase().endsWith('.pdf')) {
-      notify('ERROR', 'Invalid file', 'Only PDF files are supported.');
+    const isPdf = file.name.toLowerCase().endsWith('.pdf') || file.type === 'application/pdf';
+    const isImg = isSupportedImageFile(file);
+    if (!isPdf && !isImg) {
+      notify('ERROR', 'Invalid file', 'Only PDF, PNG, JPG, and WebP files are supported.');
       dropzone.classList.add('shake');
       setTimeout(() => dropzone.classList.remove('shake'), 350);
       return;
@@ -164,13 +167,17 @@ export async function initHomePage() {
     }
 
     uploadProgressWrap.style.display = 'block';
-    renderProgress(uploadProgressWrap, 8, 'Validating & uploading PDF...');
+    renderProgress(uploadProgressWrap, 8, isImg ? 'Converting image to A4 PDF...' : 'Validating & uploading PDF...');
 
     try {
-      const uploaded = await uploadPdfWithProgress(file, (pct) => {
-        renderProgress(uploadProgressWrap, pct, 'Uploading PDF securely...');
+      const pdfFile = isImg ? await convertImageFileToPdf(file) : file;
+      if (pdfFile.size > maxPdfSizeMb * 1024 * 1024) {
+        throw new Error(`Converted PDF exceeds ${maxPdfSizeMb} MB.`);
+      }
+      const uploaded = await uploadPdfWithProgress(pdfFile, (pct) => {
+        renderProgress(uploadProgressWrap, pct, 'Uploading document securely...');
       });
-      await saveLocalPdf(uploaded.fileId, file);
+      await saveLocalPdf(uploaded.fileId, pdfFile);
       sessionStorage.setItem('sp_last_file', JSON.stringify(uploaded));
       window.location.href = `/print.html?station=${encodeURIComponent(selectedPrinter.station_code)}&fileId=${encodeURIComponent(uploaded.fileId)}`;
     } catch (err) {

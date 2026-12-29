@@ -21,7 +21,7 @@
         <a href="/" class="back-btn" aria-label="Back to Home">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
         </a>
-        <h1 class="large-title" style="font-size:1.5rem;">Upload PDF</h1>
+        <h1 class="large-title" style="font-size:1.5rem;">Upload Document</h1>
       </div>
       <div class="row-wrap" style="gap:8px;flex-wrap:nowrap;">
         <span id="printer-status-pill" class="status-pill online">
@@ -46,8 +46,8 @@
       This station is currently offline. Please switch to an online station to upload a PDF.
     </div>
 
-    <section id="upload-dropzone" class="upload-box" tabindex="0" role="button" aria-label="Choose a PDF file to print">
-      <input id="pdf-file-input" type="file" accept="application/pdf,.pdf" class="sr-only" />
+    <section id="upload-dropzone" class="upload-box" tabindex="0" role="button" aria-label="Choose a PDF or image file to print">
+      <input id="pdf-file-input" type="file" accept="application/pdf,.pdf,image/png,image/jpeg,image/webp,image/bmp,.png,.jpg,.jpeg,.webp,.bmp" class="sr-only" />
       <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
         <polyline points="14 2 14 8 20 8"/>
@@ -55,9 +55,9 @@
         <text x="12" y="17" text-anchor="middle" fill="#0D0D0D" font-size="4.5" font-weight="800" font-family="sans-serif" stroke="none">PDF</text>
       </svg>
       <button id="choose-pdf-btn" type="button" class="btn btn-primary" style="padding:0 28px;font-weight:700;">
-        Choose PDF
+        Choose PDF or Image
       </button>
-      <span id="max-size-label" style="font-size:0.875rem;color:var(--text-secondary);">PDF files up to 20 MB</span>
+      <span id="max-size-label" style="font-size:0.875rem;color:var(--text-secondary);">PDF, PNG, JPG, or WebP up to 20 MB</span>
     </section>
 
     <div id="upload-progress-wrap" style="display:none;"></div>
