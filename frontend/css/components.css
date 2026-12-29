@@ -323,9 +323,13 @@
   place-items: center;
   font-weight: 700;
   font-size: 0.95rem;
-  color: var(--slider-track-text);
+  color: #B84700;
   pointer-events: none;
   padding-left: 34px;
+}
+
+[data-theme="dark"] .slider-label {
+  color: #FF9A4D;
 }
 
 .slider-thumb {

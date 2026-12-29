@@ -7,19 +7,14 @@
  */
 export function mountSliderConfirm(container, { label = 'Slide to confirm', onConfirm }) {
   container.innerHTML = `
-    <div class="stack-sm">
-      <div class="slider-confirm" role="group" aria-label="${label}">
-        <div class="slider-fill"></div>
-        <div class="slider-label slider-shimmer">${label}</div>
-        <div class="slider-thumb" tabindex="0" role="slider"
-             aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"
-             aria-label="${label}">→</div>
-      </div>
-      <div class="sr-only" aria-live="polite" data-slider-live></div>
-      <button type="button" class="btn btn-secondary btn-block" style="min-height:44px;font-size:0.875rem;box-shadow:var(--shadow-sm);" data-accessible-confirm>
-        Confirm order
-      </button>
+    <div class="slider-confirm" role="group" aria-label="Confirm order">
+      <div class="slider-fill"></div>
+      <div class="slider-label">${label}</div>
+      <div class="slider-thumb" tabindex="0" role="slider"
+           aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"
+           aria-label="Confirm order">→</div>
     </div>
+    <div class="sr-only" aria-live="polite" data-slider-live></div>
   `;
 
   const track = container.querySelector('.slider-confirm');
@@ -27,7 +22,6 @@ export function mountSliderConfirm(container, { label = 'Slide to confirm', onCo
   const thumb = container.querySelector('.slider-thumb');
   const labelEl = container.querySelector('.slider-label');
   const liveEl = container.querySelector('[data-slider-live]');
-  const accessibleBtn = container.querySelector('[data-accessible-confirm]');
 
   let dragging = false;
   let submitting = false;
@@ -46,11 +40,9 @@ export function mountSliderConfirm(container, { label = 'Slide to confirm', onCo
   async function triggerConfirm() {
     if (submitting) return;
     submitting = true;
-    accessibleBtn.disabled = true;
-    labelEl.classList.remove('slider-shimmer');
     labelEl.style.color = 'var(--text)';
     labelEl.textContent = 'Confirming order...';
-    thumb.innerHTML = '<span class="spinner-ring" style="width:20px;height:20px;border-color:rgba(255,255,255,0.35);border-top-color:#fff;"></span>';
+    thumb.innerHTML = '<span class="spinner-ring" style="width:20px;height:20px;border-color:rgba(20,20,20,0.25);border-top-color:#141414;"></span>';
     liveEl.textContent = 'Confirming your print order, please wait.';
     try {
       await onConfirm?.();
@@ -64,8 +56,6 @@ export function mountSliderConfirm(container, { label = 'Slide to confirm', onCo
 
   function reset() {
     submitting = false;
-    accessibleBtn.disabled = false;
-    labelEl.classList.add('slider-shimmer');
     labelEl.style.color = '';
     labelEl.textContent = label;
     thumb.textContent = '→';
@@ -116,13 +106,6 @@ export function mountSliderConfirm(container, { label = 'Slide to confirm', onCo
       setProgress(maxTravel);
       triggerConfirm();
     }
-  });
-
-  accessibleBtn.addEventListener('click', () => {
-    if (submitting) return;
-    maxTravel = track.clientWidth - thumb.clientWidth - 10;
-    setProgress(maxTravel);
-    triggerConfirm();
   });
 
   return { reset };
