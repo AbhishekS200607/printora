@@ -105,6 +105,10 @@ class CupsPrinterAdapter:
             "-o", "sides=two-sided-long-edge" if job.get("duplex") else "sides=one-sided",
             "-o", f"ColorModel={'RGB' if job.get('color_mode') == 'color' else 'Gray'}",
         ]
+        if job.get("pages_per_sheet") in (2, 4, "2", "4"):
+            cmd.extend(["-o", f"number-up={int(job['pages_per_sheet'])}"])
+        if job.get("orientation") == "landscape":
+            cmd.extend(["-o", "landscape"])
         if job.get("page_range") and job["page_range"] != "all":
             cmd.extend(["-P", str(job["page_range"])])
         cmd.append(pdf_path)

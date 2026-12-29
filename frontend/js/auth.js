@@ -8,6 +8,7 @@ export async function getCurrentSession() {
 export async function login(email, password) {
   clearSessionCache();
   await clearAllLocalPdfs().catch(() => {});
+  navigator.serviceWorker?.controller?.postMessage({ type: 'CLEAR_CACHE' });
   return apiFetch('/auth/login', {
     method: 'POST',
     body: { email, password }
@@ -17,6 +18,7 @@ export async function login(email, password) {
 export async function register(email, password, fullName) {
   clearSessionCache();
   await clearAllLocalPdfs().catch(() => {});
+  navigator.serviceWorker?.controller?.postMessage({ type: 'CLEAR_CACHE' });
   return apiFetch('/auth/register', {
     method: 'POST',
     body: { email, password, fullName }
@@ -26,6 +28,7 @@ export async function register(email, password, fullName) {
 export async function logout() {
   clearSessionCache();
   await clearAllLocalPdfs().catch(() => {});
+  navigator.serviceWorker?.controller?.postMessage({ type: 'CLEAR_CACHE' });
   return apiFetch('/auth/logout', { method: 'POST' });
 }
 

@@ -20,6 +20,8 @@ export const Errors = {
     new AppError('INVALID_PAGE_RANGE', msg, 400, false),
   unsupportedOption: (msg = 'This printer does not support the selected option.') =>
     new AppError('UNSUPPORTED_OPTION', msg, 400, false),
+  unsupportedMediaType: (msg = 'Unsupported media type.') =>
+    new AppError('UNSUPPORTED_MEDIA_TYPE', msg, 415, false),
   printerUnavailable: (msg = 'The selected printer is currently offline or unavailable.') =>
     new AppError('PRINTER_UNAVAILABLE', msg, 503, true),
   unauthorized: (msg = 'Authentication required.') =>

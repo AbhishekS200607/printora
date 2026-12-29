@@ -4,13 +4,47 @@ import { Errors } from '../utils/errors.js';
  * Validates print options against the target printer's reported capabilities.
  */
 export function validateCapabilities(capabilities, options) {
-  const { colorMode, duplex, paperSize, copies, selectedPagesCount } = options;
+  const {
+    colorMode,
+    duplex,
+    paperSize,
+    copies,
+    selectedPagesCount,
+    pagesPerSheet = 1,
+    orientation = 'portrait',
+    colorPagesCount = null,
+    bwPagesCount = null
+  } = options;
 
+  if (!['bw', 'color', 'auto'].includes(colorMode)) {
+    throw Errors.unsupportedOption(`Unsupported color mode "${colorMode}".`);
+  }
   if (colorMode === 'color' && !capabilities.supports_color) {
     throw Errors.unsupportedOption('Selected printer does not support color printing.');
   }
   if (colorMode === 'bw' && !capabilities.supports_bw) {
     throw Errors.unsupportedOption('Selected printer does not support black-and-white printing.');
+  }
+  if (colorMode === 'auto') {
+    if (!Number.isInteger(colorPagesCount) || !Number.isInteger(bwPagesCount) || colorPagesCount < 0 || bwPagesCount < 0) {
+      throw Errors.unsupportedOption('Smart Color Split requires non-negative integer page counts.');
+    }
+    if (colorPagesCount + bwPagesCount !== selectedPagesCount) {
+      throw Errors.unsupportedOption('Color and B&W page counts must sum to the selected page count.');
+    }
+    if (colorPagesCount > 0 && !capabilities.supports_color) {
+      throw Errors.unsupportedOption('Selected printer does not support color printing.');
+    }
+    if (bwPagesCount > 0 && !capabilities.supports_bw) {
+      throw Errors.unsupportedOption('Selected printer does not support black-and-white printing.');
+    }
+  }
+
+  if (![1, 2, 4].includes(Number(pagesPerSheet))) {
+    throw Errors.unsupportedOption('Pages per sheet must be 1, 2, or 4.');
+  }
+  if (!['portrait', 'landscape'].includes(orientation)) {
+    throw Errors.unsupportedOption('Orientation must be portrait or landscape.');
   }
   if (duplex && !capabilities.supports_duplex) {
     throw Errors.unsupportedOption('Selected printer does not support double-sided (duplex) printing.');
@@ -28,9 +62,58 @@ export function validateCapabilities(capabilities, options) {
 
 /**
  * Calculates deterministic integer paise pricing on the backend.
+ * Supports N-up sheet billing (pagesPerSheet: 1 | 2 | 4) and Smart Color Split (colorMode: 'auto').
  * Never trusts client-submitted prices.
  */
-export function calculatePrintPrice(pricingRules, { paperSize, colorMode, duplex, selectedPagesCount, copies }) {
+export function calculatePrintPrice(pricingRules, {
+  paperSize,
+  colorMode,
+  duplex,
+  selectedPagesCount,
+  copies,
+  pagesPerSheet = 1,
+  colorPagesCount = null,
+  bwPagesCount = null
+}) {
+  const nUp = [1, 2, 4].includes(Number(pagesPerSheet)) ? Number(pagesPerSheet) : 1;
+  const sheetsPerCopy = Math.ceil(selectedPagesCount / nUp);
+
+  if (colorMode === 'auto') {
+    if (!Number.isInteger(colorPagesCount) || !Number.isInteger(bwPagesCount) || colorPagesCount < 0 || bwPagesCount < 0 || colorPagesCount + bwPagesCount !== selectedPagesCount) {
+      throw Errors.unsupportedOption('Smart Color Split page counts must sum to selectedPagesCount.');
+    }
+    const colorRule = pricingRules.find(
+      (r) => r.is_active && r.paper_size === paperSize && r.color_mode === 'color' && r.duplex === Boolean(duplex)
+    );
+    const bwRule = pricingRules.find(
+      (r) => r.is_active && r.paper_size === paperSize && r.color_mode === 'bw' && r.duplex === Boolean(duplex)
+    );
+    if (!colorRule || !bwRule) {
+      throw Errors.unsupportedOption(`No active pricing rules for ${paperSize} / auto / ${duplex ? 'duplex' : 'single-sided'}.`);
+    }
+
+    let colorSheets = colorPagesCount;
+    let bwSheets = bwPagesCount;
+    if (nUp > 1) {
+      colorSheets = colorPagesCount === 0 ? 0 : Math.min(sheetsPerCopy, Math.ceil(colorPagesCount / nUp));
+      bwSheets = Math.max(0, sheetsPerCopy - colorSheets);
+    }
+
+    const totalPagesPrinted = sheetsPerCopy * copies;
+    const perCopyPaise = (colorSheets * colorRule.price_per_page_paise) + (bwSheets * bwRule.price_per_page_paise);
+    const totalAmountPaise = perCopyPaise * copies;
+
+    return {
+      unitPricePaise: Math.round(perCopyPaise / Math.max(1, sheetsPerCopy)),
+      totalPagesPrinted,
+      sheetsPerCopy,
+      colorSheets,
+      bwSheets,
+      totalAmountPaise,
+      currency: 'INR'
+    };
+  }
+
   const rule = pricingRules.find(
     (r) => r.is_active && r.paper_size === paperSize && r.color_mode === colorMode && r.duplex === Boolean(duplex)
   );
@@ -40,12 +123,13 @@ export function calculatePrintPrice(pricingRules, { paperSize, colorMode, duplex
   }
 
   const unitPricePaise = rule.price_per_page_paise;
-  const totalPagesPrinted = selectedPagesCount * copies;
+  const totalPagesPrinted = sheetsPerCopy * copies;
   const totalAmountPaise = unitPricePaise * totalPagesPrinted;
 
   return {
     unitPricePaise,
     totalPagesPrinted,
+    sheetsPerCopy,
     totalAmountPaise,
     currency: 'INR'
   };

@@ -36,6 +36,17 @@ export async function adminRoutes(fastify) {
       .filter((p) => p.status === 'SUCCEEDED' && p.is_simulated)
       .reduce((sum, p) => sum + p.amount_paise, 0);
 
+    const lowSupplyAlerts = printers
+      .filter((p) => p.is_enabled && (Number(p.paper_level) < 20 || Number(p.toner_level) < 20))
+      .map((p) => ({
+        printerId: p.id,
+        stationCode: p.station_code,
+        name: p.name,
+        paperLevel: Number(p.paper_level),
+        tonerLevel: Number(p.toner_level),
+        level: (Number(p.paper_level) < 10 || Number(p.toner_level) < 10) ? 'critical' : 'warning'
+      }));
+
     return {
       totalJobs,
       completedJobs,
@@ -44,6 +55,7 @@ export async function adminRoutes(fastify) {
       availablePrinters,
       totalPrinters: printers.length,
       simulatedRevenuePaise,
+      lowSupplyAlerts,
       maintenanceMode: await repo.getSetting('maintenance_mode')
     };
   });

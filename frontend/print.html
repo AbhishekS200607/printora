@@ -6,6 +6,9 @@
   <title>Print Settings — printora.</title>
   <link rel="icon" type="image/svg+xml" href="/assets/icons/favicon.svg" />
   <link rel="stylesheet" href="/css/app.bundle.css" />
+  <link rel="manifest" href="/manifest.json" />
+  <meta name="theme-color" content="#F26B0F" />
+  <script type="module" src="/js/pwa.js"></script>
 </head>
 <body class="print-page">
   <main class="desktop-split page-enter stack-md">
@@ -39,7 +42,7 @@
         <div id="page-indicator" class="preview-page-pill">1 of 1</div>
       </section>
 
-      <!-- Settings & Slide-to-Confirm -->
+      <!-- Settings & Confirm -->
       <section class="glass-card stack-md">
         <div class="file-row">
           <div class="pdf-badge-icon">PDF</div>
@@ -78,15 +81,30 @@
           </div>
 
           <!-- Colour -->
-          <div class="grouped-row">
-            <span class="setting-label">Colour</span>
-            <div id="color-segments" class="capsule-group" role="group" aria-label="Color mode"></div>
+          <div class="grouped-row" style="flex-direction:column;align-items:stretch;gap:6px;">
+            <div class="row-between">
+              <span class="setting-label">Colour</span>
+              <div id="color-segments" class="capsule-group" role="group" aria-label="Color mode"></div>
+            </div>
+            <div id="color-split-summary" style="font-size:0.8rem;color:var(--text-secondary);text-align:right;display:none;"></div>
           </div>
 
           <!-- Sides -->
           <div class="grouped-row">
             <span class="setting-label">Sides</span>
             <div id="duplex-segments" class="capsule-group" role="group" aria-label="Print sides"></div>
+          </div>
+
+          <!-- Pages per sheet (N-up) -->
+          <div class="grouped-row">
+            <span class="setting-label">Pages / sheet</span>
+            <div id="nup-segments" class="capsule-group" role="group" aria-label="Pages per sheet"></div>
+          </div>
+
+          <!-- Orientation -->
+          <div class="grouped-row">
+            <span class="setting-label">Orientation</span>
+            <div id="orientation-segments" class="capsule-group" role="group" aria-label="Page orientation"></div>
           </div>
 
           <!-- Paper Size -->
@@ -127,7 +145,7 @@
     import { getStationDisplay } from '/js/station.js';
     import { initOfflineBanner, notify } from '/js/notifications.js';
     import { getLocalPdf } from '/js/storage.js';
-    import { openPdfFromArrayBuffer, renderPdfPageToCanvas } from '/js/pdf.js';
+    import { openPdfFromArrayBuffer, renderPdfPageToCanvas, detectPdfPageColors } from '/js/pdf.js';
     import { countPagesInRange, computeClientPrice } from '/js/pricing.js';
     import { mountSliderConfirm } from '/js/components/slider-confirm.js';
 
@@ -152,6 +170,7 @@
     let printer = null;
     let pricingRules = [];
     let pdfDoc = null;
+    let pageColors = null;
     let currentPage = 1;
     let totalPdfPages = storedMeta?.pageCount || 1;
     const idempotencyKey = `job_${fileId}_${Date.now()}`;
@@ -162,7 +181,9 @@
       duplex: Boolean(prefs.defaultDuplex),
       paperSize: prefs.defaultPaperSize || 'A4',
       copies: 1,
-      pageRange: 'all'
+      pageRange: 'all',
+      pagesPerSheet: 1,
+      orientation: 'portrait'
     };
 
     async function init() {
@@ -187,6 +208,10 @@
         document.getElementById('file-name-label').textContent = localPdf.name;
         document.getElementById('file-meta-label').textContent = `${totalPdfPages} pages · ${formatFileSize(localPdf.size)}`;
         await renderPage();
+        detectPdfPageColors(pdfDoc).then((res) => {
+          pageColors = res.pageColors;
+          updateSummary();
+        }).catch(() => {});
       } else if (storedMeta) {
         document.getElementById('file-name-label').textContent = storedMeta.filename;
         document.getElementById('file-meta-label').textContent = `${storedMeta.pageCount} pages`;
@@ -197,6 +222,7 @@
       const colorOpts = [];
       if (cap.supports_bw) colorOpts.push({ val: 'bw', label: 'B&W' });
       if (cap.supports_color) colorOpts.push({ val: 'color', label: 'Colour' });
+      if (cap.supports_bw && cap.supports_color) colorOpts.push({ val: 'auto', label: 'Smart Split' });
       if (!colorOpts.some((o) => o.val === state.colorMode)) state.colorMode = colorOpts[0].val;
 
       const colorGroup = document.getElementById('color-segments');
@@ -222,6 +248,30 @@
         state.duplex = b.dataset.duplex === 'true';
         duplexGroup.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
         updateSummary();
+      }));
+
+      // N-up capsule
+      const nupGroup = document.getElementById('nup-segments');
+      nupGroup.innerHTML = [1, 2, 4].map((n) => `
+        <button type="button" class="capsule-btn" data-nup="${n}" aria-pressed="${state.pagesPerSheet === n}">${n}-up</button>
+      `).join('');
+      nupGroup.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
+        state.pagesPerSheet = Number(b.dataset.nup);
+        nupGroup.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+        updateSummary();
+      }));
+
+      // Orientation capsule
+      const orientGroup = document.getElementById('orientation-segments');
+      orientGroup.innerHTML = [
+        { val: 'portrait', label: 'Portrait' },
+        { val: 'landscape', label: 'Landscape' }
+      ].map((o) => `
+        <button type="button" class="capsule-btn" data-orient="${o.val}" aria-pressed="${state.orientation === o.val}">${o.label}</button>
+      `).join('');
+      orientGroup.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
+        state.orientation = b.dataset.orient;
+        orientGroup.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
       }));
 
       // Paper sizes
@@ -276,11 +326,12 @@
           notify('ERROR', 'Station offline', 'This station is offline. Switch to an online station to continue.');
           throw new Error('Station offline');
         }
-        const rangeRes = countPagesInRange(state.pageRange, totalPdfPages);
+        const rangeRes = countPagesInRange(state.pageRange, totalPdfPages, pageColors);
         if (!rangeRes.valid) {
           notify('ERROR', 'Invalid page range', rangeRes.error);
           throw new Error(rangeRes.error);
         }
+        const useAuto = state.colorMode === 'auto' && rangeRes.colorCount !== null && rangeRes.bwCount !== null;
         const { job } = await apiFetch('/jobs', {
           method: 'POST',
           body: {
@@ -288,9 +339,13 @@
             printerId: printer.id,
             pageRange: state.pageRange,
             copies: state.copies,
-            colorMode: state.colorMode,
+            colorMode: useAuto ? 'auto' : (state.colorMode === 'auto' ? 'color' : state.colorMode),
             paperSize: state.paperSize,
             duplex: state.duplex,
+            pagesPerSheet: state.pagesPerSheet,
+            orientation: state.orientation,
+            colorPagesCount: useAuto ? rangeRes.colorCount : null,
+            bwPagesCount: useAuto ? rangeRes.bwCount : null,
             idempotencyKey
           }
         });
@@ -325,22 +380,37 @@
 
     function updateSummary() {
       const errEl = document.getElementById('page-range-error');
-      const rangeRes = countPagesInRange(state.pageRange, totalPdfPages);
+      const splitEl = document.getElementById('color-split-summary');
+      const rangeRes = countPagesInRange(state.pageRange, totalPdfPages, pageColors);
       if (!rangeRes.valid) {
         errEl.textContent = rangeRes.error;
         return;
       }
       errEl.textContent = '';
+      if (splitEl) {
+        if (rangeRes.colorCount !== null && rangeRes.bwCount !== null) {
+          splitEl.style.display = 'block';
+          splitEl.textContent = `${rangeRes.colorCount} Color · ${rangeRes.bwCount} B&W pages`;
+        } else {
+          splitEl.style.display = 'none';
+        }
+      }
+      const effectiveMode = state.colorMode === 'auto' && (rangeRes.colorCount === null || rangeRes.bwCount === null)
+        ? 'color'
+        : state.colorMode;
       const price = computeClientPrice(pricingRules, {
         paperSize: state.paperSize,
-        colorMode: state.colorMode,
+        colorMode: effectiveMode,
         duplex: state.duplex,
         selectedPages: rangeRes.count,
-        copies: state.copies
+        copies: state.copies,
+        pagesPerSheet: state.pagesPerSheet,
+        colorPagesCount: rangeRes.colorCount,
+        bwPagesCount: rangeRes.bwCount
       });
       if (price) {
-        const sumText = `${price.totalPages} pages · ${formatPaise(price.totalAmountPaise)}`;
-        const rateText = `${formatPaise(price.unitPricePaise)}/pg`;
+        const sumText = `${price.totalPages} ${state.pagesPerSheet > 1 ? 'sheets' : 'pages'} · ${formatPaise(price.totalAmountPaise)}`;
+        const rateText = effectiveMode === 'auto' ? 'Smart split' : `${formatPaise(price.unitPricePaise)}/pg`;
         document.getElementById('summary-line').textContent = sumText;
         document.getElementById('unit-rate-label').textContent = rateText;
         const dSum = document.getElementById('desktop-summary-line');

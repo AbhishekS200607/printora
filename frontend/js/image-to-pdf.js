@@ -125,3 +125,24 @@ export async function convertImageFileToPdf(file) {
   const baseName = (file.name || 'image').replace(/\.[^.]+$/, '');
   return new File([out], `${baseName}.pdf`, { type: 'application/pdf' });
 }
+
+export async function getPdfPageCount(pdfFile) {
+  const { PDFDocument } = await import('/js/vendor/pdf-lib.esm.min.js');
+  const buf = await pdfFile.arrayBuffer();
+  const doc = await PDFDocument.load(buf, { ignoreEncryption: false });
+  return doc.getPageCount();
+}
+
+export async function mergePdfFiles(pdfFiles, outputName = 'merged-document.pdf') {
+  if (pdfFiles.length === 1) return pdfFiles[0];
+  const { PDFDocument } = await import('/js/vendor/pdf-lib.esm.min.js');
+  const merged = await PDFDocument.create();
+  for (const file of pdfFiles) {
+    const buf = await file.arrayBuffer();
+    const src = await PDFDocument.load(buf, { ignoreEncryption: false });
+    const pages = await merged.copyPages(src, src.getPageIndices());
+    for (const p of pages) merged.addPage(p);
+  }
+  const bytes = await merged.save();
+  return new File([bytes], outputName, { type: 'application/pdf' });
+}

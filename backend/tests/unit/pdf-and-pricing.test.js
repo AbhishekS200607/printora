@@ -51,3 +51,61 @@ test('validateCapabilities and calculatePrintPrice enforce printer limits and pa
   assert.equal(price.unitPricePaise, 150);
   assert.equal(price.totalAmountPaise, 1200);
 });
+
+test('N-up pricing and Smart Color Split validation/billing work deterministically', () => {
+  const rules = [
+    { paper_size: 'A4', color_mode: 'bw', duplex: false, price_per_page_paise: 200, is_active: true },
+    { paper_size: 'A4', color_mode: 'color', duplex: false, price_per_page_paise: 800, is_active: true }
+  ];
+
+  // 5 pages at 2-up => ceil(5/2) = 3 sheets * 200p = 600p
+  const nup2 = calculatePrintPrice(rules, {
+    paperSize: 'A4',
+    colorMode: 'bw',
+    duplex: false,
+    selectedPagesCount: 5,
+    copies: 1,
+    pagesPerSheet: 2
+  });
+  assert.equal(nup2.sheetsPerCopy, 3);
+  assert.equal(nup2.totalAmountPaise, 600);
+
+  // 9 pages at 4-up => ceil(9/4) = 3 sheets * 2 copies * 200p = 1200p
+  const nup4 = calculatePrintPrice(rules, {
+    paperSize: 'A4',
+    colorMode: 'bw',
+    duplex: false,
+    selectedPagesCount: 9,
+    copies: 2,
+    pagesPerSheet: 4
+  });
+  assert.equal(nup4.sheetsPerCopy, 3);
+  assert.equal(nup4.totalPagesPrinted, 6);
+  assert.equal(nup4.totalAmountPaise, 1200);
+
+  // Smart Color Split: 3 color + 7 B&W = 10 pages -> 3*800 + 7*200 = 3800p
+  const autoPrice = calculatePrintPrice(rules, {
+    paperSize: 'A4',
+    colorMode: 'auto',
+    duplex: false,
+    selectedPagesCount: 10,
+    copies: 1,
+    colorPagesCount: 3,
+    bwPagesCount: 7
+  });
+  assert.equal(autoPrice.totalAmountPaise, 3800);
+
+  // Mismatched color + bw counts must fail
+  assert.throws(
+    () => calculatePrintPrice(rules, {
+      paperSize: 'A4',
+      colorMode: 'auto',
+      duplex: false,
+      selectedPagesCount: 10,
+      copies: 1,
+      colorPagesCount: 3,
+      bwPagesCount: 6
+    }),
+    (err) => err.code === 'UNSUPPORTED_OPTION'
+  );
+});

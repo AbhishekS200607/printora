@@ -3,11 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Upload PDF — printora.</title>
-  <meta name="description" content="Printora — Upload a PDF to print." />
+  <title>Upload Document — printora.</title>
+  <meta name="description" content="Printora — Upload PDFs, images, or documents to print." />
   <link rel="icon" type="image/svg+xml" href="/assets/icons/favicon.svg" />
   <link rel="modulepreload" href="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.7.76/pdf.min.mjs" />
   <link rel="stylesheet" href="/css/app.bundle.css" />
+  <link rel="manifest" href="/manifest.json" />
+  <meta name="theme-color" content="#F26B0F" />
+  <script type="module" src="/js/pwa.js"></script>
 </head>
 <body class="upload-page">
   <main class="mobile-shell page-enter stack-lg">
@@ -38,11 +41,11 @@
     </section>
 
     <div id="upload-offline-banner" class="card stack-sm" style="display:none;border-color:var(--error);color:var(--error);font-weight:600;" role="alert">
-      This station is currently offline. Please switch to an online station to upload a PDF.
+      This station is currently offline. Please switch to an online station to upload a file.
     </div>
 
-    <section id="upload-dropzone" class="upload-box" tabindex="0" role="button" aria-label="Choose a PDF or image file to print">
-      <input id="pdf-file-input" type="file" accept="application/pdf,.pdf,image/png,image/jpeg,image/webp,image/bmp,.png,.jpg,.jpeg,.webp,.bmp" class="sr-only" />
+    <section id="upload-dropzone" class="upload-box" tabindex="0" role="button" aria-label="Choose PDF, image, or document files to print">
+      <input id="pdf-file-input" type="file" multiple accept="application/pdf,.pdf,image/png,image/jpeg,image/webp,image/bmp,.png,.jpg,.jpeg,.webp,.bmp,.docx,.pptx" class="sr-only" />
       <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
         <polyline points="14 2 14 8 20 8"/>
@@ -50,9 +53,23 @@
         <text x="12" y="17" text-anchor="middle" fill="#0D0D0D" font-size="4.5" font-weight="800" font-family="sans-serif" stroke="none">PDF</text>
       </svg>
       <button id="choose-pdf-btn" type="button" class="btn btn-primary" style="padding:0 28px;font-weight:700;">
-        Choose PDF or Image
+        Choose Files
       </button>
-      <span id="max-size-label" style="font-size:0.875rem;color:var(--text-secondary);">PDF, PNG, JPG, or WebP up to 20 MB</span>
+      <span id="max-size-label" style="font-size:0.875rem;color:var(--text-secondary);">PDF, PNG, JPG, WebP, DOCX, PPTX up to 20 MB</span>
+    </section>
+
+    <section id="file-queue-wrap" class="card stack-md" style="display:none;grid-column:1 / -1;">
+      <div class="row-between">
+        <div>
+          <strong style="font-size:1rem;">Merge Queue</strong>
+          <div id="file-queue-summary" style="font-size:0.84rem;color:var(--text-secondary);"></div>
+        </div>
+        <button id="clear-queue-btn" type="button" class="btn btn-secondary" style="min-height:36px;padding:0 12px;font-size:0.82rem;">Clear</button>
+      </div>
+      <div id="file-queue-list" class="stack-sm"></div>
+      <button id="merge-upload-btn" type="button" class="btn btn-primary btn-block" style="min-height:48px;font-weight:700;">
+        Merge &amp; Print
+      </button>
     </section>
 
     <div id="upload-progress-wrap" style="display:none;"></div>

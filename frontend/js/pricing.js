@@ -1,6 +1,12 @@
-export function countPagesInRange(pageRange, totalPages) {
+export function countPagesInRange(pageRange, totalPages, pageColors = null) {
   if (!pageRange || String(pageRange).trim().toLowerCase() === 'all') {
-    return { valid: true, count: totalPages };
+    let colorCount = null;
+    let bwCount = null;
+    if (Array.isArray(pageColors) && pageColors.length === totalPages) {
+      colorCount = pageColors.filter((c) => c === 'color').length;
+      bwCount = totalPages - colorCount;
+    }
+    return { valid: true, count: totalPages, colorCount, bwCount };
   }
   const raw = String(pageRange).trim();
   if (!/^[0-9,\s-]+$/.test(raw)) {
@@ -25,18 +31,67 @@ export function countPagesInRange(pageRange, totalPages) {
       selected.add(p);
     }
   }
-  return { valid: true, count: selected.size };
+
+  let colorCount = null;
+  let bwCount = null;
+  if (Array.isArray(pageColors) && pageColors.length === totalPages) {
+    colorCount = 0;
+    bwCount = 0;
+    for (const p of selected) {
+      if (pageColors[p - 1] === 'color') colorCount++;
+      else bwCount++;
+    }
+  }
+  return { valid: true, count: selected.size, colorCount, bwCount };
 }
 
-export function computeClientPrice(rules, { paperSize, colorMode, duplex, selectedPages, copies }) {
+export function computeClientPrice(rules, {
+  paperSize,
+  colorMode,
+  duplex,
+  selectedPages,
+  copies,
+  pagesPerSheet = 1,
+  colorPagesCount = null,
+  bwPagesCount = null
+}) {
+  const nUp = [1, 2, 4].includes(Number(pagesPerSheet)) ? Number(pagesPerSheet) : 1;
+  const sheetsPerCopy = Math.ceil(selectedPages / nUp);
+
+  if (colorMode === 'auto') {
+    const colorRule = rules.find(
+      (r) => r.paper_size === paperSize && r.color_mode === 'color' && r.duplex === Boolean(duplex)
+    );
+    const bwRule = rules.find(
+      (r) => r.paper_size === paperSize && r.color_mode === 'bw' && r.duplex === Boolean(duplex)
+    );
+    if (!colorRule || !bwRule || colorPagesCount === null || bwPagesCount === null) return null;
+
+    let colorSheets = colorPagesCount;
+    let bwSheets = bwPagesCount;
+    if (nUp > 1) {
+      colorSheets = colorPagesCount === 0 ? 0 : Math.min(sheetsPerCopy, Math.ceil(colorPagesCount / nUp));
+      bwSheets = Math.max(0, sheetsPerCopy - colorSheets);
+    }
+    const totalPages = sheetsPerCopy * copies;
+    const perCopyPaise = (colorSheets * colorRule.price_per_page_paise) + (bwSheets * bwRule.price_per_page_paise);
+    return {
+      unitPricePaise: Math.round(perCopyPaise / Math.max(1, sheetsPerCopy)),
+      totalPages,
+      sheetsPerCopy,
+      totalAmountPaise: perCopyPaise * copies
+    };
+  }
+
   const rule = rules.find(
     (r) => r.paper_size === paperSize && r.color_mode === colorMode && r.duplex === Boolean(duplex)
   );
   if (!rule) return null;
-  const totalPages = selectedPages * copies;
+  const totalPages = sheetsPerCopy * copies;
   return {
     unitPricePaise: rule.price_per_page_paise,
     totalPages,
+    sheetsPerCopy,
     totalAmountPaise: rule.price_per_page_paise * totalPages
   };
 }

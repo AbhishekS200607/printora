@@ -2,6 +2,9 @@ import { env } from '../config/env.js';
 import { repo } from '../repositories/store.repository.js';
 import { virtualSimulator } from '../printing/simulator.service.js';
 import { queueService } from '../printing/queue.service.js';
+import { realtimeHub } from '../services/realtime.service.js';
+
+const lowSupplyNotified = new Set();
 
 export async function runPrinterHealthPass() {
   const printers = await repo.listPrinters({ includeDisabled: true });
@@ -49,6 +52,23 @@ export async function runPrinterHealthPass() {
         status: 'offline',
         status_message: 'Agent heartbeat timed out'
       });
+    }
+    // Check low paper / toner levels and deduplicate admin alerts until refilled
+    if (printer.is_enabled && (Number(printer.paper_level) < 20 || Number(printer.toner_level) < 20)) {
+      if (!lowSupplyNotified.has(printer.id)) {
+        lowSupplyNotified.add(printer.id);
+        const level = (Number(printer.paper_level) < 10 || Number(printer.toner_level) < 10) ? 'critical' : 'warning';
+        realtimeHub.broadcast('printer.low_supply', {
+          printerId: printer.id,
+          stationCode: printer.station_code,
+          name: printer.name,
+          paperLevel: Number(printer.paper_level),
+          tonerLevel: Number(printer.toner_level),
+          level
+        }, { public: false });
+      }
+    } else {
+      lowSupplyNotified.delete(printer.id);
     }
   }
 

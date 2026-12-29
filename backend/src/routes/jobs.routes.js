@@ -1,6 +1,7 @@
 import { env } from '../config/env.js';
 import { repo } from '../repositories/store.repository.js';
 import { validatePdfBuffer, parseAndValidatePageRange } from '../services/pdf.service.js';
+import { isOfficeFile, convertOfficeToPdf } from '../services/office-convert.service.js';
 import { validateCapabilities, calculatePrintPrice } from '../services/pricing.service.js';
 import { storageService } from '../services/storage.service.js';
 import { queueService } from '../printing/queue.service.js';
@@ -40,7 +41,14 @@ export async function jobsRoutes(fastify) {
       throw Errors.invalidPdf('No PDF file was provided.');
     }
 
-    const buffer = await filePart.toBuffer();
+    let buffer = await filePart.toBuffer();
+    let filename = (filePart.filename || 'document.pdf').slice(0, 120);
+    if (isOfficeFile(filename, buffer)) {
+      const converted = await convertOfficeToPdf(buffer, filename);
+      buffer = converted.pdfBuffer;
+      filename = converted.pdfName.slice(0, 120);
+    }
+
     const maxMb = Number((await repo.getSetting('max_pdf_size_mb')) ?? env.maxPdfSizeMb);
     const validated = await validatePdfBuffer(buffer, maxMb);
 
@@ -57,7 +65,7 @@ export async function jobsRoutes(fastify) {
       guest_session_id: actor.sessionId,
       storage_bucket: env.supabaseStorageBucket,
       storage_path: storagePath,
-      original_filename: (filePart.filename || 'document.pdf').slice(0, 120),
+      original_filename: filename,
       mime_type: 'application/pdf',
       file_size_bytes: validated.fileSizeBytes,
       sha256_hash: validated.sha256Hash,
@@ -103,6 +111,10 @@ export async function jobsRoutes(fastify) {
       colorMode = 'bw',
       paperSize = 'A4',
       duplex = false,
+      pagesPerSheet = 1,
+      orientation = 'portrait',
+      colorPagesCount = null,
+      bwPagesCount = null,
       idempotencyKey
     } = request.body || {};
 
@@ -137,12 +149,20 @@ export async function jobsRoutes(fastify) {
 
     const parsedRange = parseAndValidatePageRange(pageRange, printFile.page_count);
     const copiesInt = Number(copies);
+    const pagesPerSheetInt = Number(pagesPerSheet);
+    const colorCountInt = colorPagesCount === null || colorPagesCount === undefined ? null : Number(colorPagesCount);
+    const bwCountInt = bwPagesCount === null || bwPagesCount === undefined ? null : Number(bwPagesCount);
+
     validateCapabilities(printer.capabilities, {
       colorMode,
       duplex: Boolean(duplex),
       paperSize,
       copies: copiesInt,
-      selectedPagesCount: parsedRange.count
+      selectedPagesCount: parsedRange.count,
+      pagesPerSheet: pagesPerSheetInt,
+      orientation,
+      colorPagesCount: colorCountInt,
+      bwPagesCount: bwCountInt
     });
 
     const pricingRules = await repo.listPricingRules();
@@ -151,7 +171,10 @@ export async function jobsRoutes(fastify) {
       colorMode,
       duplex: Boolean(duplex),
       selectedPagesCount: parsedRange.count,
-      copies: copiesInt
+      copies: copiesInt,
+      pagesPerSheet: pagesPerSheetInt,
+      colorPagesCount: colorCountInt,
+      bwPagesCount: bwCountInt
     });
 
     const orderExpiresAt = new Date(Date.now() + env.paymentSessionTtlMinutes * 60 * 1000).toISOString();
@@ -169,6 +192,10 @@ export async function jobsRoutes(fastify) {
       color_mode: colorMode,
       paper_size: paperSize,
       duplex: Boolean(duplex),
+      pages_per_sheet: pagesPerSheetInt,
+      orientation,
+      color_pages_count: colorMode === 'auto' ? colorCountInt : null,
+      bw_pages_count: colorMode === 'auto' ? bwCountInt : null,
       unit_price_paise: price.unitPricePaise,
       total_amount_paise: price.totalAmountPaise,
       idempotency_key: idempotencyKey || null,

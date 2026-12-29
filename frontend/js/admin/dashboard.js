@@ -248,6 +248,34 @@ export async function initAdminDashboard() {
         }
       }
 
+      let supplyEl = document.getElementById('admin-low-supply-alert');
+      if (!supplyEl && statsEl?.parentNode) {
+        supplyEl = document.createElement('div');
+        supplyEl.id = 'admin-low-supply-alert';
+        statsEl.parentNode.insertBefore(supplyEl, statsEl);
+      }
+      if (supplyEl) {
+        const lowAlerts = s.lowSupplyAlerts || [];
+        if (lowAlerts.length > 0 && !sessionStorage.getItem('sp_dismiss_low_supply')) {
+          const summary = lowAlerts.map((a) => `${escapeHtml(a.stationCode)} (Paper ${a.paperLevel}%, Toner ${a.tonerLevel}%)`).join(' · ');
+          supplyEl.innerHTML = `
+            <div class="detail-banner" style="justify-content:space-between;background:#FEF3C7;color:#92400E;">
+              <span>Low supplies: ${summary}</span>
+              <span style="display:inline-flex;align-items:center;gap:10px;white-space:nowrap;">
+                <a href="/admin/printers.html" style="color:#92400E;font-weight:800;text-decoration:underline;">Refill / Manage ↗</a>
+                <button type="button" id="dismiss-supply-alert" aria-label="Dismiss low supply alert" style="background:none;border:none;color:#92400E;font-weight:800;cursor:pointer;padding:2px 6px;">✕</button>
+              </span>
+            </div>
+          `;
+          document.getElementById('dismiss-supply-alert')?.addEventListener('click', () => {
+            sessionStorage.setItem('sp_dismiss_low_supply', '1');
+            supplyEl.innerHTML = '';
+          });
+        } else {
+          supplyEl.innerHTML = '';
+        }
+      }
+
       const maintBadge = document.getElementById('maint-indicator');
       if (maintBadge) {
         maintBadge.textContent = s.maintenanceMode?.enabled ? 'MAINTENANCE ON' : 'SYSTEM NORMAL';
@@ -280,6 +308,7 @@ export async function initAdminDashboard() {
   subscribeRealtime({
     'job.updated': loadStats,
     'printer.updated': loadStats,
+    'printer.low_supply': loadStats,
     'payment.updated': loadStats,
     'payment.queue_updated': loadStats,
     'gmail.observation': loadStats

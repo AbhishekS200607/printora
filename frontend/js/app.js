@@ -7,7 +7,8 @@ import { uploadPdfWithProgress } from './upload.js';
 import { openBottomSheet } from './components/bottom-sheet.js';
 import { renderProgress } from './components/progress.js';
 import { getStationDisplay } from './station.js';
-import { isSupportedImageFile, convertImageFileToPdf } from './image-to-pdf.js';
+import { isSupportedImageFile, convertImageFileToPdf, getPdfPageCount, mergePdfFiles } from './image-to-pdf.js';
+import { formatFileSize } from './config.js';
 
 export async function initHomePage() {
   initOfflineBanner();
@@ -86,7 +87,7 @@ export async function initHomePage() {
       ]);
       printers = list;
       maxPdfSizeMb = pricing.maxPdfSizeMb || 20;
-      maxSizeLabel.textContent = `PDF, PNG, JPG, or WebP up to ${maxPdfSizeMb} MB`;
+      maxSizeLabel.textContent = `PDF, PNG, JPG, WebP, DOCX, PPTX up to ${maxPdfSizeMb} MB`;
 
       selectedPrinter =
         printers.find((p) => p.station_code.toUpperCase() === requestedCode.toUpperCase()) ||
@@ -147,43 +148,164 @@ export async function initHomePage() {
     });
   });
 
-  async function handleFileSelection(file) {
-    if (!file) return;
-    if (!selectedPrinter || !getStationDisplay(selectedPrinter).isOnline) {
-      notify('ERROR', 'Station offline', 'This station is offline. Switch to an online station to upload.');
-      return;
-    }
-    const isPdf = file.name.toLowerCase().endsWith('.pdf') || file.type === 'application/pdf';
-    const isImg = isSupportedImageFile(file);
-    if (!isPdf && !isImg) {
-      notify('ERROR', 'Invalid file', 'Only PDF, PNG, JPG, and WebP files are supported.');
-      dropzone.classList.add('shake');
-      setTimeout(() => dropzone.classList.remove('shake'), 350);
-      return;
-    }
-    if (file.size > maxPdfSizeMb * 1024 * 1024) {
-      notify('ERROR', 'File too large', `Maximum allowed size is ${maxPdfSizeMb} MB.`);
-      return;
-    }
+  const queueWrap = document.getElementById('file-queue-wrap');
+  const queueListEl = document.getElementById('file-queue-list');
+  const queueSummaryEl = document.getElementById('file-queue-summary');
+  const mergeUploadBtn = document.getElementById('merge-upload-btn');
+  const clearQueueBtn = document.getElementById('clear-queue-btn');
+  const mergeQueue = [];
 
-    uploadProgressWrap.style.display = 'block';
-    renderProgress(uploadProgressWrap, 8, isImg ? 'Converting image to A4 PDF...' : 'Validating & uploading PDF...');
+  function isOfficeDoc(file) {
+    const lower = (file?.name || '').toLowerCase();
+    return lower.endsWith('.docx') || lower.endsWith('.pptx');
+  }
 
-    try {
-      const pdfFile = isImg ? await convertImageFileToPdf(file) : file;
-      if (pdfFile.size > maxPdfSizeMb * 1024 * 1024) {
-        throw new Error(`Converted PDF exceeds ${maxPdfSizeMb} MB.`);
+  function renderMergeQueue() {
+    if (!queueWrap || !queueListEl) return;
+    if (!mergeQueue.length) {
+      queueWrap.style.display = 'none';
+      return;
+    }
+    queueWrap.style.display = 'flex';
+    const totalPages = mergeQueue.reduce((s, item) => s + item.pageCount, 0);
+    const totalBytes = mergeQueue.reduce((s, item) => s + item.pdfFile.size, 0);
+    if (queueSummaryEl) {
+      queueSummaryEl.textContent = `${mergeQueue.length} files · ${totalPages} pages · ${formatFileSize(totalBytes)}`;
+    }
+    if (mergeUploadBtn) {
+      mergeUploadBtn.textContent = mergeQueue.length > 1 ? `Merge & Print (${mergeQueue.length} files)` : 'Continue to Print Settings';
+    }
+    queueListEl.innerHTML = mergeQueue.map((item, idx) => `
+      <div class="grouped-row" style="border:1px solid var(--border);border-radius:14px;padding:10px 12px;background:var(--surface);">
+        <div style="min-width:0;flex:1;">
+          <div style="font-weight:700;font-size:0.9rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${idx + 1}. ${escapeHtml(item.originalName)}</div>
+          <div style="font-size:0.8rem;color:var(--text-secondary);">${item.pageCount} page(s) · ${formatFileSize(item.pdfFile.size)}</div>
+        </div>
+        <div class="row-wrap" style="gap:4px;flex-wrap:nowrap;">
+          <button type="button" class="btn btn-secondary" style="min-height:34px;padding:0 10px;font-size:0.8rem;" data-q-up="${idx}" ${idx === 0 ? 'disabled' : ''} aria-label="Move up">▲</button>
+          <button type="button" class="btn btn-secondary" style="min-height:34px;padding:0 10px;font-size:0.8rem;" data-q-down="${idx}" ${idx === mergeQueue.length - 1 ? 'disabled' : ''} aria-label="Move down">▼</button>
+          <button type="button" class="btn btn-secondary" style="min-height:34px;padding:0 10px;font-size:0.8rem;color:var(--error);" data-q-rm="${idx}" aria-label="Remove">✕</button>
+        </div>
+      </div>
+    `).join('');
+
+    queueListEl.querySelectorAll('[data-q-up]').forEach((b) => b.addEventListener('click', () => {
+      const i = Number(b.dataset.qUp);
+      if (i > 0) {
+        [mergeQueue[i - 1], mergeQueue[i]] = [mergeQueue[i], mergeQueue[i - 1]];
+        renderMergeQueue();
       }
+    }));
+    queueListEl.querySelectorAll('[data-q-down]').forEach((b) => b.addEventListener('click', () => {
+      const i = Number(b.dataset.qDown);
+      if (i < mergeQueue.length - 1) {
+        [mergeQueue[i + 1], mergeQueue[i]] = [mergeQueue[i], mergeQueue[i + 1]];
+        renderMergeQueue();
+      }
+    }));
+    queueListEl.querySelectorAll('[data-q-rm]').forEach((b) => b.addEventListener('click', () => {
+      mergeQueue.splice(Number(b.dataset.qRm), 1);
+      renderMergeQueue();
+    }));
+  }
+
+  async function uploadSingleAndRedirect(pdfFile, statusLabel = 'Uploading document securely...') {
+    if (pdfFile.size > maxPdfSizeMb * 1024 * 1024) {
+      throw new Error(`File exceeds maximum allowed size of ${maxPdfSizeMb} MB.`);
+    }
+    uploadProgressWrap.style.display = 'block';
+    renderProgress(uploadProgressWrap, 8, statusLabel);
+    try {
       const uploaded = await uploadPdfWithProgress(pdfFile, (pct) => {
         renderProgress(uploadProgressWrap, pct, 'Uploading document securely...');
       });
-      await saveLocalPdf(uploaded.fileId, pdfFile);
+      if (!isOfficeDoc(pdfFile)) {
+        await saveLocalPdf(uploaded.fileId, pdfFile);
+      }
       sessionStorage.setItem('sp_last_file', JSON.stringify(uploaded));
       window.location.href = `/print.html?station=${encodeURIComponent(selectedPrinter.station_code)}&fileId=${encodeURIComponent(uploaded.fileId)}`;
     } catch (err) {
       uploadProgressWrap.style.display = 'none';
       notify('ERROR', 'Upload failed', err.message);
     }
+  }
+
+  clearQueueBtn?.addEventListener('click', () => {
+    mergeQueue.length = 0;
+    renderMergeQueue();
+  });
+
+  mergeUploadBtn?.addEventListener('click', async () => {
+    if (!mergeQueue.length) return;
+    mergeUploadBtn.disabled = true;
+    try {
+      const merged = await mergePdfFiles(mergeQueue.map((item) => item.pdfFile), `merged-${mergeQueue.length}-files.pdf`);
+      await uploadSingleAndRedirect(merged, 'Merging & uploading PDF...');
+    } catch (err) {
+      notify('ERROR', 'Merge failed', err.message);
+    } finally {
+      mergeUploadBtn.disabled = false;
+    }
+  });
+
+  async function handleFilesSelection(fileList) {
+    const files = Array.from(fileList || []).filter(Boolean);
+    if (!files.length) return;
+    if (!selectedPrinter || !getStationDisplay(selectedPrinter).isOnline) {
+      notify('ERROR', 'Station offline', 'This station is offline. Switch to an online station to upload.');
+      return;
+    }
+
+    // Single DOCX/PPTX goes straight to backend conversion endpoint
+    if (files.length === 1 && mergeQueue.length === 0 && isOfficeDoc(files[0])) {
+      await uploadSingleAndRedirect(files[0], 'Converting & uploading document...');
+      return;
+    }
+
+    // Single PDF/image fast path when no merge queue is active
+    if (files.length === 1 && mergeQueue.length === 0) {
+      const file = files[0];
+      const isPdf = file.name.toLowerCase().endsWith('.pdf') || file.type === 'application/pdf';
+      const isImg = isSupportedImageFile(file);
+      if (!isPdf && !isImg) {
+        notify('ERROR', 'Invalid file', 'Supported formats: PDF, PNG, JPG, WebP, DOCX, PPTX.');
+        dropzone.classList.add('shake');
+        setTimeout(() => dropzone.classList.remove('shake'), 350);
+        return;
+      }
+      if (file.size > maxPdfSizeMb * 1024 * 1024) {
+        notify('ERROR', 'File too large', `Maximum allowed size is ${maxPdfSizeMb} MB.`);
+        return;
+      }
+      uploadProgressWrap.style.display = 'block';
+      renderProgress(uploadProgressWrap, 8, isImg ? 'Converting image to A4 PDF...' : 'Validating & uploading PDF...');
+      try {
+        const pdfFile = isImg ? await convertImageFileToPdf(file) : file;
+        await uploadSingleAndRedirect(pdfFile);
+      } catch (err) {
+        uploadProgressWrap.style.display = 'none';
+        notify('ERROR', 'Upload failed', err.message);
+      }
+      return;
+    }
+
+    // Multi-file merge queue
+    for (const file of files) {
+      const isPdf = file.name.toLowerCase().endsWith('.pdf') || file.type === 'application/pdf';
+      const isImg = isSupportedImageFile(file);
+      if (!isPdf && !isImg) {
+        notify('WARNING', 'Skipped unsupported file', `"${file.name}" cannot be merged client-side.`);
+        continue;
+      }
+      try {
+        const pdfFile = isImg ? await convertImageFileToPdf(file) : file;
+        const pageCount = isImg ? 1 : await getPdfPageCount(pdfFile);
+        mergeQueue.push({ originalName: file.name, pdfFile, pageCount });
+      } catch (err) {
+        notify('ERROR', `Could not read ${file.name}`, err.message);
+      }
+    }
+    renderMergeQueue();
   }
 
   chooseBtn.addEventListener('click', (e) => {
@@ -199,9 +321,12 @@ export async function initHomePage() {
   dropzone.addEventListener('drop', (e) => {
     e.preventDefault();
     dropzone.classList.remove('drag-over');
-    handleFileSelection(e.dataTransfer.files[0]);
+    handleFilesSelection(e.dataTransfer.files);
   });
-  fileInput.addEventListener('change', () => handleFileSelection(fileInput.files[0]));
+  fileInput.addEventListener('change', () => {
+    handleFilesSelection(fileInput.files);
+    fileInput.value = '';
+  });
 
   await Promise.all([loadData(), sessionPromise]);
   subscribeRealtime({ 'printer.updated': loadData }, loadData);

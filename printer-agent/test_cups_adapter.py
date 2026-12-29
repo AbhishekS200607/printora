@@ -35,6 +35,23 @@ class TestCupsPrinterAdapter(unittest.TestCase):
         self.assertIn("1-3", cmd)
         self.assertEqual(cmd[-1], "/tmp/doc.pdf")
 
+    def test_build_lp_command_supports_nup_and_orientation(self):
+        cmd2 = self.adapter.build_lp_command("/tmp/doc.pdf", {
+            **self.job,
+            "pages_per_sheet": 2,
+            "orientation": "landscape",
+        })
+        self.assertIn("number-up=2", cmd2)
+        self.assertIn("landscape", cmd2)
+
+        cmd4 = self.adapter.build_lp_command("/tmp/doc.pdf", {
+            **self.job,
+            "pages_per_sheet": 4,
+            "orientation": "portrait",
+        })
+        self.assertIn("number-up=4", cmd4)
+        self.assertNotIn("landscape", cmd4)
+
     @patch("cups_adapter.subprocess.run")
     def test_print_pdf_waits_for_ipp_completed_state(self, mock_run):
         mock_run.side_effect = [
