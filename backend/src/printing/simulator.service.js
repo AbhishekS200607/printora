@@ -30,7 +30,8 @@ class VirtualPrinterSimulator {
       const leaseToken = `lease_${randomToken(8)}`;
       const claimed = await repo.claimNextPrintJob(printer.id, leaseToken, 90);
       if (claimed) {
-        this.runSimulatedPrint(printer, claimed).catch((err) => {
+        const fullJob = await repo.getPrintJobById(claimed.id);
+        this.runSimulatedPrint(printer, fullJob || claimed).catch((err) => {
           console.error('[VirtualPrinter] Simulation error:', err);
         });
       }
