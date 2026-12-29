@@ -28,6 +28,11 @@ export const paymentService = {
       throw Errors.conflict(`Cannot initiate payment for job in status ${job.status}.`);
     }
 
+    const maintenance = await repo.getSetting('maintenance_mode', { bypassCache: true });
+    if (maintenance?.enabled) {
+      throw Errors.maintenanceMode(maintenance.message || 'Maintenance mode is active.');
+    }
+
     // Return existing non-expired pending payment for idempotency
     const existing = await repo.getPaymentByJobId(job.id);
     if (existing && existing.status === 'PENDING' && new Date(existing.expires_at).getTime() > Date.now()) {

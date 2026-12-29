@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { env } from '../config/env.js';
 import { getSupabaseAdmin, localStore } from '../config/supabase.js';
 import { Errors } from '../utils/errors.js';
+import { ttlCache } from '../utils/cache.js';
 
 /**
  * Unified data access layer.
@@ -9,7 +10,12 @@ import { Errors } from '../utils/errors.js';
  */
 export const repo = {
   // ---------- System Settings ----------
-  async getSetting(key) {
+  async getSetting(key, { bypassCache = false } = {}) {
+    const cacheKey = `setting:${key}`;
+    if (!bypassCache && key !== 'maintenance_mode') {
+      const cached = ttlCache.get(cacheKey);
+      if (cached !== undefined) return cached;
+    }
     if (!env.localDevMode) {
       const { data, error } = await getSupabaseAdmin()
         .from('system_settings')
@@ -17,12 +23,15 @@ export const repo = {
         .eq('key', key)
         .maybeSingle();
       if (error) throw error;
-      return data?.value ?? null;
+      const val = data?.value ?? null;
+      if (!bypassCache && key !== 'maintenance_mode') ttlCache.set(cacheKey, val, 15000);
+      return val;
     }
     return localStore.system_settings.get(key)?.value ?? null;
   },
 
   async setSetting(key, value, updatedBy = null) {
+    ttlCache.del(`setting:${key}`);
     const now = new Date().toISOString();
     if (!env.localDevMode) {
       const { data, error } = await getSupabaseAdmin()
@@ -311,15 +320,19 @@ export const repo = {
 
   // ---------- Pricing Rules ----------
   async listPricingRules() {
+    const cached = ttlCache.get('pricing_rules');
+    if (cached !== undefined) return cached;
     if (!env.localDevMode) {
       const { data, error } = await getSupabaseAdmin().from('pricing_rules').select('*').order('paper_size');
       if (error) throw error;
+      ttlCache.set('pricing_rules', data, 15000);
       return data;
     }
     return [...localStore.pricing_rules];
   },
 
   async upsertPricingRule({ paper_size, color_mode, duplex, price_per_page_paise, duplex_discount_paise = 0, is_active = true, updated_by = null }) {
+    ttlCache.del('pricing_rules');
     const now = new Date().toISOString();
     if (!env.localDevMode) {
       const { data, error } = await getSupabaseAdmin()
