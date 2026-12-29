@@ -29,8 +29,10 @@ export async function initHomePage() {
   const params = new URLSearchParams(window.location.search);
   const requestedCode = params.get('station') || localStorage.getItem('sp_station_code') || 'LIB-01';
 
-  const session = await ensureGuestOrUserSession();
-  renderFooterNav(session);
+  const sessionPromise = ensureGuestOrUserSession().then((s) => {
+    renderFooterNav(s);
+    return s;
+  });
 
   function renderFooterNav(sess) {
     if (!footerNav) return;
@@ -184,6 +186,6 @@ export async function initHomePage() {
   });
   fileInput.addEventListener('change', () => handleFileSelection(fileInput.files[0]));
 
-  await loadData();
+  await Promise.all([loadData(), sessionPromise]);
   subscribeRealtime({ 'printer.updated': loadData }, loadData);
 }

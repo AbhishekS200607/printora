@@ -512,6 +512,27 @@ export const repo = {
       .sort((a, b) => new Date(a.queued_at || a.created_at) - new Date(b.queued_at || b.created_at));
   },
 
+  async getAllQueueCountsByPrinter() {
+    const counts = new Map();
+    if (!env.localDevMode) {
+      const { data, error } = await getSupabaseAdmin()
+        .from('print_jobs')
+        .select('printer_id')
+        .in('status', ['QUEUED', 'ASSIGNED', 'PRINTING']);
+      if (error) throw error;
+      for (const row of data || []) {
+        counts.set(row.printer_id, (counts.get(row.printer_id) || 0) + 1);
+      }
+      return counts;
+    }
+    for (const j of localStore.print_jobs.values()) {
+      if (['QUEUED', 'ASSIGNED', 'PRINTING'].includes(j.status)) {
+        counts.set(j.printer_id, (counts.get(j.printer_id) || 0) + 1);
+      }
+    }
+    return counts;
+  },
+
   async claimNextPrintJob(printerId, leaseToken, leaseSeconds = 60) {
     if (!env.localDevMode) {
       const { data, error } = await getSupabaseAdmin().rpc('claim_next_print_job', {

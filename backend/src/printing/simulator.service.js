@@ -43,7 +43,7 @@ class VirtualPrinterSimulator {
       const totalPages = job.selected_pages_count * job.copies;
       const ppm = Math.max(6, printer.pages_per_minute || 12);
       // Fast enough for smooth UX & tests while realistic (~350ms-1000ms per page in dev/test)
-      const msPerPage = process.env.NODE_ENV === 'test' ? 20 : Math.max(250, Math.floor((60 / ppm) * 200));
+      const msPerPage = process.env.NODE_ENV === 'test' ? 20 : Math.max(150, Math.floor((60 / ppm) * 100));
 
       await queueService.transitionState(job.id, 'PRINTING', {
         actorType: 'printer_agent',

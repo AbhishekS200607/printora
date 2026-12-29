@@ -57,12 +57,13 @@ export async function buildApp({ logger = false } = {}) {
     }
   });
 
-  // Global public API rate limiter (120 req/min per IP)
+  // Global public API rate limiter (in-memory for zero-latency reads)
   const publicLimiter = createRateLimiter({
     name: 'public_api',
     limit: env.rateLimits.publicPerMin,
     windowSeconds: 60,
-    keyType: 'ip'
+    keyType: 'ip',
+    inMemory: true
   });
 
   app.addHook('preHandler', async (request, reply) => {
@@ -86,12 +87,19 @@ export async function buildApp({ logger = false } = {}) {
   await app.register(adminRoutes);
   await app.register(realtimeRoutes);
 
-  // Same-origin frontend static serving
+  // Same-origin frontend static serving with browser caching for CSS/JS/assets
   const frontendDir = path.resolve(__dirname, '../../frontend');
   await app.register(fastifyStatic, {
     root: frontendDir,
     prefix: '/',
-    index: ['index.html']
+    index: ['index.html'],
+    setHeaders(res, filePath) {
+      if (/\.(css|js|svg|png|woff2?)$/i.test(filePath)) {
+        res.setHeader('Cache-Control', 'public, max-age=300');
+      } else {
+        res.setHeader('Cache-Control', 'no-cache');
+      }
+    }
   });
 
   return app;

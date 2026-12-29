@@ -2,12 +2,15 @@ import { repo } from '../repositories/store.repository.js';
 import { Errors } from '../utils/errors.js';
 import { sha256 } from '../utils/crypto.js';
 
+const localFastBuckets = new Map();
+
 /**
  * Distributed atomic rate limiter middleware factory.
- * Combines session and IP keys appropriately so shared campus Wi-Fi
- * does not unnecessarily block unrelated authenticated/guest users.
+ * Uses fast in-memory buckets for high-frequency public reads (`inMemory: true`)
+ * to avoid adding a remote DB roundtrip to every GET request, while keeping
+ * distributed atomic DB counters for sensitive/mutating endpoints.
  */
-export function createRateLimiter({ name, limit, windowSeconds, keyType = 'ip' }) {
+export function createRateLimiter({ name, limit, windowSeconds, keyType = 'ip', inMemory = false }) {
   return async function rateLimitPreHandler(request, reply) {
     const ip = request.ip || '127.0.0.1';
     const ipHash = sha256(ip).slice(0, 16);
@@ -22,7 +25,26 @@ export function createRateLimiter({ name, limit, windowSeconds, keyType = 'ip' }
     }
 
     const bucketKey = `rl:${name}:${subjectKey}`;
-    const result = await repo.consumeRateLimit(bucketKey, limit, windowSeconds);
+    let result;
+    if (inMemory) {
+      const nowMs = Date.now();
+      const existing = localFastBuckets.get(bucketKey);
+      let tokens = 1;
+      let expiresAtMs = nowMs + windowSeconds * 1000;
+      if (existing && existing.expiresAtMs > nowMs) {
+        tokens = existing.tokens + 1;
+        expiresAtMs = existing.expiresAtMs;
+      }
+      localFastBuckets.set(bucketKey, { tokens, expiresAtMs });
+      if (localFastBuckets.size > 5000) localFastBuckets.clear();
+      result = {
+        allowed: tokens <= limit,
+        remaining: Math.max(0, limit - tokens),
+        resetAt: new Date(expiresAtMs)
+      };
+    } else {
+      result = await repo.consumeRateLimit(bucketKey, limit, windowSeconds);
+    }
 
     reply.header('X-RateLimit-Limit', String(limit));
     reply.header('X-RateLimit-Remaining', String(result.remaining));

@@ -29,7 +29,7 @@ async function start() {
   // Start background workers
   const simulatorInterval = setInterval(() => {
     runPrinterHealthPass().catch((err) => app.log.error(err, 'Printer health pass failed'));
-  }, 1500);
+  }, 700);
 
   const cleanupInterval = setInterval(() => {
     runCleanupPass().catch((err) => app.log.error(err, 'Cleanup pass failed'));

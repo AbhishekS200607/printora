@@ -54,11 +54,26 @@ export async function apiFetch(path, options = {}) {
   return data;
 }
 
+export function clearSessionCache() {
+  try { sessionStorage.removeItem('sp_session_v1'); } catch {}
+}
+
 export async function ensureGuestOrUserSession() {
+  try {
+    const cached = JSON.parse(sessionStorage.getItem('sp_session_v1') || 'null');
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.data;
+    }
+  } catch {}
+
   const me = await apiFetch('/auth/me');
+  let resolved = me;
   if (me.mode === 'anonymous') {
-    await apiFetch('/auth/guest', { method: 'POST' });
-    return apiFetch('/auth/me');
+    const guest = await apiFetch('/auth/guest', { method: 'POST' });
+    resolved = { authenticated: false, mode: 'guest', sessionId: guest.sessionId };
   }
-  return me;
+  try {
+    sessionStorage.setItem('sp_session_v1', JSON.stringify({ data: resolved, expiresAt: Date.now() + 45000 }));
+  } catch {}
+  return resolved;
 }

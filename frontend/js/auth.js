@@ -1,10 +1,11 @@
-import { apiFetch } from './api.js';
+import { apiFetch, clearSessionCache } from './api.js';
 
 export async function getCurrentSession() {
   return apiFetch('/auth/me');
 }
 
 export async function login(email, password) {
+  clearSessionCache();
   return apiFetch('/auth/login', {
     method: 'POST',
     body: { email, password }
@@ -12,6 +13,7 @@ export async function login(email, password) {
 }
 
 export async function register(email, password, fullName) {
+  clearSessionCache();
   return apiFetch('/auth/register', {
     method: 'POST',
     body: { email, password, fullName }
@@ -19,6 +21,7 @@ export async function register(email, password, fullName) {
 }
 
 export async function logout() {
+  clearSessionCache();
   return apiFetch('/auth/logout', { method: 'POST' });
 }
 

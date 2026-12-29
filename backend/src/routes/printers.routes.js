@@ -23,16 +23,15 @@ async function authenticatePrinterAgent(request) {
 }
 
 export async function printersRoutes(fastify) {
-  // Public: list enabled printers with capabilities and queue length
+  // Public: list enabled printers with capabilities and queue length (single-query, no N+1)
   fastify.get('/api/printers', async () => {
-    const printers = await repo.listPrinters({ includeDisabled: false });
-    const enriched = await Promise.all(
-      printers.map(async (p) => {
-        const queued = await repo.getQueuedJobsForPrinter(p.id);
-        return { ...p, queueLength: queued.length };
-      })
-    );
-    return { printers: enriched };
+    const [printers, queueCounts] = await Promise.all([
+      repo.listPrinters({ includeDisabled: false }),
+      repo.getAllQueueCountsByPrinter()
+    ]);
+    return {
+      printers: printers.map((p) => ({ ...p, queueLength: queueCounts.get(p.id) || 0 }))
+    };
   });
 
   // Public: lookup printer by station_code (used by QR scan) or UUID
@@ -45,15 +44,17 @@ export async function printersRoutes(fastify) {
     return { printer: { ...printer, queueLength: queued.length } };
   });
 
-  // Public: active pricing rules & system limits
+  // Public: active pricing rules & system limits (parallel fetch)
   fastify.get('/api/pricing', async () => {
-    const rules = await repo.listPricingRules();
-    const maxPdfSizeMb = (await repo.getSetting('max_pdf_size_mb')) ?? 20;
-    const maintenance = (await repo.getSetting('maintenance_mode')) ?? { enabled: false, message: '' };
+    const [rules, maxPdfSizeMb, maintenance] = await Promise.all([
+      repo.listPricingRules(),
+      repo.getSetting('max_pdf_size_mb'),
+      repo.getSetting('maintenance_mode')
+    ]);
     return {
       rules: rules.filter((r) => r.is_active),
-      maxPdfSizeMb: Number(maxPdfSizeMb),
-      maintenance
+      maxPdfSizeMb: Number(maxPdfSizeMb ?? 20),
+      maintenance: maintenance ?? { enabled: false, message: '' }
     };
   });
 
