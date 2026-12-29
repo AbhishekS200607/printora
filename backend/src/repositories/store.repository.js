@@ -435,7 +435,20 @@ export const repo = {
     };
     if (!env.localDevMode) {
       const { data, error } = await getSupabaseAdmin().from('print_jobs').insert(record).select().single();
-      if (error) throw error;
+      if (error) {
+        const isMissingCol = error.code === 'PGRST204' || error.code === '42703' || /column .* does not exist|schema cache/i.test(error.message || '');
+        if (!isMissingCol) throw error;
+        const fallback = { ...record };
+        for (const col of [
+          'pages_per_sheet', 'orientation', 'fit_to_page', 'rotation_deg',
+          'clean_scan', 'corner_stamp', 'bulk_discount_paise', 'color_pages_count', 'bw_pages_count'
+        ]) {
+          delete fallback[col];
+        }
+        const retry = await getSupabaseAdmin().from('print_jobs').insert(fallback).select().single();
+        if (retry.error) throw retry.error;
+        return retry.data;
+      }
       return data;
     }
     if (record.idempotency_key) {
