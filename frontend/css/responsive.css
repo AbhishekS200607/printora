@@ -2,14 +2,14 @@
   width: 100%;
   max-width: 480px;
   margin: 0 auto;
-  padding: 16px 16px calc(92px + env(safe-area-inset-bottom));
+  padding: 16px 16px calc(112px + env(safe-area-inset-bottom));
 }
 
 .desktop-split {
   width: 100%;
   max-width: 1020px;
   margin: 0 auto;
-  padding: 16px 16px calc(92px + env(safe-area-inset-bottom));
+  padding: 16px 16px calc(112px + env(safe-area-inset-bottom));
 }
 
 .print-layout {

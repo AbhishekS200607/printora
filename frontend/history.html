@@ -3,62 +3,164 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Print History — printora.</title>
+  <title>My Jobs — printora.</title>
   <link rel="icon" type="image/svg+xml" href="/assets/icons/favicon.svg" />
   <link rel="stylesheet" href="/css/tokens.css" />
   <link rel="stylesheet" href="/css/reset.css" />
   <link rel="stylesheet" href="/css/global.css" />
   <link rel="stylesheet" href="/css/components.css" />
   <link rel="stylesheet" href="/css/animations.css" />
+  <link rel="stylesheet" href="/css/responsive.css" />
 </head>
 <body>
-  <header class="topbar">
-    <div class="container topbar-inner">
-      <a href="/" class="brand-wordmark">printora<span class="brand-wordmark-dot">.</span></a>
-      <nav id="auth-nav" class="nav-links"></nav>
-    </div>
-  </header>
-
-  <main class="container main-content page-enter stack-lg">
-    <div class="row-between">
+  <main class="mobile-shell page-enter stack-lg">
+    <header class="app-header">
       <div>
-        <h1 class="page-title">My Print Jobs</h1>
-        <p class="page-subtitle">Showing orders for your current session or account.</p>
+        <h1 class="large-title">My Jobs</h1>
+        <p id="jobs-subtitle" style="font-size:0.88rem;color:var(--text-secondary);margin-top:2px;">Loading orders...</p>
       </div>
-      <a href="/" class="btn btn-primary">New Print</a>
+      <button id="theme-toggle-btn" type="button" class="theme-toggle" aria-label="Toggle theme"></button>
+    </header>
+
+    <!-- Filter Pills -->
+    <div id="jobs-filter-bar" style="display:flex;gap:8px;overflow-x:auto;padding-bottom:2px;" role="tablist" aria-label="Filter print jobs">
+      <button type="button" class="btn btn-dark" data-filter="all" style="min-height:38px;padding:0 16px;font-size:0.86rem;">All</button>
+      <button type="button" class="btn btn-secondary" data-filter="active" style="min-height:38px;padding:0 16px;font-size:0.86rem;">Active</button>
+      <button type="button" class="btn btn-secondary" data-filter="done" style="min-height:38px;padding:0 16px;font-size:0.86rem;">Done</button>
+      <button type="button" class="btn btn-secondary" data-filter="cancelled" style="min-height:38px;padding:0 16px;font-size:0.86rem;">Cancelled</button>
     </div>
 
     <div id="jobs-list" class="stack-md"></div>
   </main>
 
+  <nav id="mobile-bottom-nav"></nav>
+
   <script type="module">
+    import { mountThemeToggleButton } from '/js/theme.js';
+    import { mountBottomNav } from '/js/components/bottom-nav.js';
     import { apiFetch, ensureGuestOrUserSession } from '/js/api.js';
-    import { renderAuthNav, escapeHtml } from '/js/auth.js';
+    import { escapeHtml } from '/js/auth.js';
     import { formatPaise, statusBadgeClass } from '/js/config.js';
     import { renderSkeletonCards } from '/js/components/skeleton.js';
 
-    const listEl = document.getElementById('jobs-list');
-    renderSkeletonCards(listEl, 3);
-    const session = await ensureGuestOrUserSession();
-    renderAuthNav(document.getElementById('auth-nav'), session);
+    mountThemeToggleButton(document.getElementById('theme-toggle-btn'));
+    const navEl = document.getElementById('mobile-bottom-nav');
+    mountBottomNav(navEl, 'jobs');
 
-    const { jobs } = await apiFetch('/jobs');
-    if (!jobs.length) {
-      listEl.innerHTML = `<div class="card">No print jobs found yet. <a href="/" style="color:var(--primary);font-weight:600;">Start printing</a>.</div>`;
-    } else {
-      listEl.innerHTML = jobs.map((j) => `
-        <a href="${['VALIDATED', 'AWAITING_PAYMENT'].includes(j.status) ? `/checkout.html?jobId=${j.id}` : `/status.html?jobId=${j.id}`}" class="card stack-sm">
-          <div class="row-between">
-            <strong>${escapeHtml(j.order_code)} — ${escapeHtml(j.document_name)}</strong>
-            <span class="badge ${statusBadgeClass(j.status)}">${escapeHtml(j.status)}</span>
-          </div>
-          <div class="row-between" style="color:var(--text-secondary);font-size:0.9rem;">
-            <span>${j.selected_pages_count} pages × ${j.copies} • ${j.color_mode.toUpperCase()} • ${j.paper_size}</span>
-            <strong>${formatPaise(j.total_amount_paise)}</strong>
-          </div>
-        </a>
-      `).join('');
+    const listEl = document.getElementById('jobs-list');
+    const subtitleEl = document.getElementById('jobs-subtitle');
+    const filterButtons = Array.from(document.querySelectorAll('#jobs-filter-bar [data-filter]'));
+
+    const ACTIVE_STATUSES = new Set(['DRAFT', 'VALIDATED', 'AWAITING_PAYMENT', 'QUEUED', 'ASSIGNED', 'PRINTING']);
+    const DONE_STATUSES = new Set(['COMPLETED']);
+    const CANCELLED_STATUSES = new Set(['CANCELLED', 'EXPIRED', 'FAILED', 'REVIEW_REQUIRED']);
+
+    let allJobs = [];
+    let currentFilter = 'all';
+
+    function formatJobTime(iso) {
+      if (!iso) return '';
+      const d = new Date(iso);
+      const now = new Date();
+      const timeStr = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      if (d.toDateString() === now.toDateString()) return `Today · ${timeStr}`;
+      return `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })} · ${timeStr}`;
     }
+
+    function friendlyStatus(status) {
+      const map = {
+        VALIDATED: 'Ready',
+        AWAITING_PAYMENT: 'Awaiting payment',
+        QUEUED: 'Queued',
+        ASSIGNED: 'Starting',
+        PRINTING: 'Printing',
+        COMPLETED: 'Completed',
+        CANCELLED: 'Cancelled',
+        EXPIRED: 'Expired',
+        FAILED: 'Failed',
+        REVIEW_REQUIRED: 'Review'
+      };
+      return map[status] || status;
+    }
+
+    function renderJobs() {
+      const filtered = allJobs.filter((j) => {
+        if (currentFilter === 'active') return ACTIVE_STATUSES.has(j.status);
+        if (currentFilter === 'done') return DONE_STATUSES.has(j.status);
+        if (currentFilter === 'cancelled') return CANCELLED_STATUSES.has(j.status);
+        return true;
+      });
+
+      if (!filtered.length) {
+        const msg = allJobs.length === 0
+          ? 'No print jobs yet. Upload a PDF to start printing.'
+          : `No ${currentFilter} jobs found.`;
+        listEl.innerHTML = `
+          <div class="card stack-md" style="text-align:center;padding:28px 20px;">
+            <strong style="font-size:1.05rem;">Nothing here yet</strong>
+            <p style="font-size:0.9rem;color:var(--text-secondary);">${escapeHtml(msg)}</p>
+            <a href="/upload.html" class="btn btn-primary" style="margin:0 auto;">Print a document</a>
+          </div>
+        `;
+        return;
+      }
+
+      listEl.innerHTML = filtered.map((j) => {
+        const href = ['VALIDATED', 'AWAITING_PAYMENT'].includes(j.status)
+          ? `/checkout.html?jobId=${encodeURIComponent(j.id)}`
+          : `/status.html?jobId=${encodeURIComponent(j.id)}`;
+        return `
+          <a href="${href}" class="card stack-sm" style="text-decoration:none;gap:10px;">
+            <div class="row-between">
+              <span class="badge ${statusBadgeClass(j.status)}">${escapeHtml(friendlyStatus(j.status))}</span>
+              <strong style="font-size:1rem;">${formatPaise(j.total_amount_paise)}</strong>
+            </div>
+            <div style="font-weight:700;font-size:1rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+              ${escapeHtml(j.document_name)}
+            </div>
+            <div class="row-between" style="font-size:0.84rem;color:var(--text-secondary);">
+              <span>${escapeHtml(formatJobTime(j.created_at))}</span>
+              <span>${j.selected_pages_count}p × ${j.copies} · ${j.color_mode === 'color' ? 'Colour' : 'B&W'}</span>
+            </div>
+          </a>
+        `;
+      }).join('');
+    }
+
+    filterButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        currentFilter = btn.getAttribute('data-filter');
+        filterButtons.forEach((b) => {
+          b.className = b === btn ? 'btn btn-dark' : 'btn btn-secondary';
+        });
+        renderJobs();
+      });
+    });
+
+    async function loadJobs() {
+      renderSkeletonCards(listEl, 3);
+      try {
+        await ensureGuestOrUserSession();
+        const { jobs } = await apiFetch('/jobs');
+        allJobs = jobs || [];
+        subtitleEl.textContent = `${allJobs.length} ${allJobs.length === 1 ? 'job' : 'jobs'} total`;
+        const activeJob = allJobs.find((j) => ACTIVE_STATUSES.has(j.status)) || allJobs[0];
+        mountBottomNav(navEl, 'jobs', { latestJobId: activeJob?.id || null });
+        renderJobs();
+      } catch (err) {
+        subtitleEl.textContent = 'Could not load jobs';
+        listEl.innerHTML = `
+          <div class="card stack-md" style="border-color:var(--error);">
+            <strong style="color:var(--error);">Failed to load print jobs</strong>
+            <p style="font-size:0.9rem;color:var(--text-secondary);">${escapeHtml(err.message || 'Please check your connection.')}</p>
+            <button id="retry-jobs-btn" type="button" class="btn btn-dark" style="width:fit-content;">Retry</button>
+          </div>
+        `;
+        document.getElementById('retry-jobs-btn').addEventListener('click', loadJobs);
+      }
+    }
+
+    await loadJobs();
   </script>
 </body>
 </html>
