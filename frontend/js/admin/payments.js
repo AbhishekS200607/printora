@@ -62,16 +62,33 @@ export async function initAdminPayments() {
     document.getElementById('ps-fifo').checked = Boolean(settings.fifoExclusiveSlot);
     document.getElementById('ps-mock').checked = Boolean(settings.allowMockPayments);
 
-    tbody.innerHTML = payments.map((p) => `
-      <tr>
-        <td style="font-family:var(--font-mono);font-size:0.85rem;">${escapeHtml(p.payment_session_id)}</td>
-        <td>${p.queue_position ? `#${p.queue_position} (${escapeHtml(p.slot_status || 'ACTIVE')})` : escapeHtml(p.slot_status || 'DONE')}</td>
-        <td>${escapeHtml(p.provider)} ${p.is_simulated ? '(Synthetic)' : ''}</td>
-        <td><strong>${formatPaise(p.amount_paise)}</strong></td>
-        <td><span class="badge ${statusBadgeClass(p.status)}">${escapeHtml(p.status)}</span></td>
-        <td>${new Date(p.created_at).toLocaleString()}</td>
-      </tr>
-    `).join('') || `<tr><td colspan="6">No payment records yet.</td></tr>`;
+    tbody.innerHTML = payments.map((p) => {
+      const needsReview = ['REVIEW_REQUIRED', 'AMOUNT_MISMATCH'].includes(p.status);
+      return `
+        <tr>
+          <td><strong>${escapeHtml(p.order_code || '—')}</strong></td>
+          <td style="font-family:var(--font-mono);font-size:0.8rem;">${escapeHtml(p.payment_session_id)}</td>
+          <td>${p.queue_position ? `#${p.queue_position} (${escapeHtml(p.slot_status || 'ACTIVE')})` : escapeHtml(p.slot_status || 'DONE')}</td>
+          <td><strong>${formatPaise(p.amount_paise)}</strong></td>
+          <td><span class="badge ${statusBadgeClass(p.status)}">${escapeHtml(p.status)}</span></td>
+          <td style="font-size:0.825rem;color:var(--text-secondary);max-width:240px;">${escapeHtml(p.failure_reason || '—')}</td>
+          <td>
+            ${needsReview ? `<button class="btn btn-primary" style="min-height:34px;padding:0 12px;font-size:0.8rem;" data-resolve-pay="${p.id}">Mark as resolved</button>` : `<span style="font-size:0.8rem;color:var(--text-secondary);">${new Date(p.created_at).toLocaleDateString()}</span>`}
+          </td>
+        </tr>
+      `;
+    }).join('') || `<tr><td colspan="7">No payment records yet.</td></tr>`;
+
+    tbody.querySelectorAll('[data-resolve-pay]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        await apiFetch(`/admin/payments/${btn.dataset.resolvePay}/resolve`, {
+          method: 'POST',
+          body: { resolution: 'REFUNDED', note: 'Marked as resolved by admin' }
+        });
+        notify('SUCCESS', 'Payment resolved', 'Payment marked as resolved.');
+        await loadAll();
+      });
+    });
 
     recBody.innerHTML = transactions.map((t) => `
       <tr>

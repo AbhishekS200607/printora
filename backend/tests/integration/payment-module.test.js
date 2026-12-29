@@ -215,5 +215,29 @@ test('Cancelling job expires pending payment, and late SUCCEEDED on cancelled jo
   assert.equal(localStore.print_jobs.get(job.id).status, 'CANCELLED');
   assert.equal(await (await import('../../src/repositories/store.repository.js')).repo.getReceiptByJobId(job.id), null);
 
+  // Admin lists payments (sees order_code, amount_paise, failure_reason) and marks REVIEW_REQUIRED as resolved
+  const loginRes = await app.inject({
+    method: 'POST',
+    url: '/api/auth/login',
+    payload: { email: 'admin@smartprint.local', password: 'Admin@12345' }
+  });
+  const rawC = loginRes.headers['set-cookie'];
+  const adminCookie = (Array.isArray(rawC) ? rawC[0] : rawC).split(';')[0];
+
+  const listRes = await app.inject({ method: 'GET', url: '/api/admin/payments', headers: { cookie: adminCookie } });
+  const listed = listRes.json().payments.find((p) => p.id === payment.id);
+  assert.equal(listed.order_code, job.order_code);
+  assert.equal(listed.amount_paise, payment.amount_paise);
+  assert.ok(listed.failure_reason.includes('CANCELLED'));
+
+  const resPay = await app.inject({
+    method: 'POST',
+    url: `/api/admin/payments/${payment.id}/resolve`,
+    headers: { cookie: adminCookie },
+    payload: { resolution: 'REFUNDED', note: 'Refund issued' }
+  });
+  assert.equal(resPay.statusCode, 200);
+  assert.equal(resPay.json().payment.status, 'REFUNDED');
+
   await app.close();
 });

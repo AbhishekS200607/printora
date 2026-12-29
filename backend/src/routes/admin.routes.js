@@ -227,6 +227,36 @@ export async function adminRoutes(fastify) {
     return { payments };
   });
 
+  // Resolve REVIEW_REQUIRED / AMOUNT_MISMATCH payment (e.g. mark refunded/resolved)
+  fastify.post('/api/admin/payments/:paymentId/resolve', async (request) => {
+    const actor = await requireAdmin(request);
+    const payments = await repo.listPayments(500);
+    const payment = payments.find((p) => p.id === request.params.paymentId);
+    if (!payment) throw Errors.notFound('Payment');
+    if (!['REVIEW_REQUIRED', 'AMOUNT_MISMATCH'].includes(payment.status)) {
+      throw Errors.conflict(`Payment in status ${payment.status} does not require review resolution.`);
+    }
+    const { resolution = 'REFUNDED', note = 'Resolved by admin' } = request.body || {};
+    const nextStatus = ['REFUNDED', 'FAILED'].includes(resolution) ? resolution : 'REFUNDED';
+    const updated = await repo.updatePayment(payment.id, {
+      status: nextStatus,
+      slot_status: 'DONE',
+      queue_position: null,
+      failure_reason: `${payment.failure_reason || ''} [Resolved: ${note}]`.trim()
+    });
+    await repo.addAuditLog({
+      actor_type: 'admin',
+      actor_id: actor.userId,
+      action: 'payment.resolve_review',
+      resource_type: 'payment',
+      resource_id: payment.id,
+      ip_hash: sha256(request.ip || ''),
+      details: { resolution: nextStatus, note }
+    });
+    realtimeHub.broadcast('payment.updated', { payment: updated, jobId: payment.job_id }, { public: false });
+    return { payment: updated };
+  });
+
   // Configurable UPI checkout settings
   fastify.get('/api/admin/upi-config', async () => {
     const config = await paymentReconciliationService.getUpiCheckoutConfig();

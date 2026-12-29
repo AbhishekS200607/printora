@@ -719,15 +719,23 @@ export const repo = {
     if (!env.localDevMode) {
       const { data, error } = await getSupabaseAdmin()
         .from('payments')
-        .select('*')
+        .select('*, print_jobs(order_code)')
         .order('created_at', { ascending: false })
         .limit(limit);
       if (error) throw error;
-      return data;
+      return (data || []).map((row) => {
+        const { print_jobs, ...p } = row;
+        const job = Array.isArray(print_jobs) ? print_jobs[0] : print_jobs;
+        return { ...p, order_code: job?.order_code || '' };
+      });
     }
     return Array.from(localStore.payments.values())
       .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
-      .slice(0, limit);
+      .slice(0, limit)
+      .map((p) => ({
+        ...p,
+        order_code: localStore.print_jobs.get(p.job_id)?.order_code || ''
+      }));
   },
 
   async recordPaymentEventIdempotent({ payment_id, event_id, event_type, amount_paise, status, payload }) {
