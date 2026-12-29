@@ -172,6 +172,7 @@
     let pdfDoc = null;
     let pageColors = null;
     let currentPage = 1;
+    let renderToken = 0;
     let totalPdfPages = storedMeta?.pageCount || 1;
     const idempotencyKey = `job_${fileId}_${Date.now()}`;
 
@@ -233,6 +234,7 @@
         state.colorMode = b.dataset.color;
         colorGroup.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
         updateSummary();
+        renderPage();
       }));
 
       // Sides capsule
@@ -258,7 +260,9 @@
       nupGroup.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
         state.pagesPerSheet = Number(b.dataset.nup);
         nupGroup.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+        currentPage = 1;
         updateSummary();
+        renderPage();
       }));
 
       // Orientation capsule
@@ -272,6 +276,7 @@
       orientGroup.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
         state.orientation = b.dataset.orient;
         orientGroup.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+        renderPage();
       }));
 
       // Paper sizes
@@ -428,17 +433,79 @@
 
     async function renderPage() {
       if (!pdfDoc) return;
-      await renderPdfPageToCanvas(pdfDoc, currentPage, document.getElementById('pdf-canvas'), 1.15);
-      document.getElementById('page-indicator').textContent = `${currentPage} of ${pdfDoc.numPages}`;
+      const myToken = ++renderToken;
+      const canvas = document.getElementById('pdf-canvas');
+      const nUp = state.pagesPerSheet || 1;
+      const isLandscape = state.orientation === 'landscape';
+      const totalSheets = Math.max(1, Math.ceil(pdfDoc.numPages / nUp));
+      if (currentPage > totalSheets) currentPage = totalSheets;
+
+      // Render a crisp white sheet matching Portrait / Landscape and 1-up / 2-up / 4-up
+      const sheetW = isLandscape ? 595 : 420;
+      const sheetH = isLandscape ? 420 : 595;
+      const bufCanvas = document.createElement('canvas');
+      bufCanvas.width = sheetW;
+      bufCanvas.height = sheetH;
+      const ctx = bufCanvas.getContext('2d');
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, sheetW, sheetH);
+
+      const cols = nUp === 1 ? 1 : 2;
+      const rows = nUp === 4 ? 2 : 1;
+      const pad = 12;
+      const gap = nUp === 1 ? 0 : 10;
+      const cellW = (sheetW - pad * 2 - gap * (cols - 1)) / cols;
+      const cellH = (sheetH - pad * 2 - gap * (rows - 1)) / rows;
+
+      const startPage = (currentPage - 1) * nUp + 1;
+      const offscreen = document.createElement('canvas');
+
+      for (let i = 0; i < nUp; i++) {
+        if (myToken !== renderToken) return;
+        const pNum = startPage + i;
+        if (pNum > pdfDoc.numPages) break;
+        await renderPdfPageToCanvas(pdfDoc, pNum, offscreen, 1.0);
+        if (myToken !== renderToken) return;
+        const col = i % cols;
+        const row = Math.floor(i / cols);
+        const x = pad + col * (cellW + gap);
+        const y = pad + row * (cellH + gap);
+        const fit = Math.min(cellW / offscreen.width, cellH / offscreen.height);
+        const dw = offscreen.width * fit;
+        const dh = offscreen.height * fit;
+        const dx = x + (cellW - dw) / 2;
+        const dy = y + (cellH - dh) / 2;
+        ctx.drawImage(offscreen, dx, dy, dw, dh);
+        if (nUp > 1) {
+          ctx.strokeStyle = '#E5E7EB';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(x, y, cellW, cellH);
+        }
+      }
+
+      if (myToken !== renderToken) return;
+      canvas.width = sheetW;
+      canvas.height = sheetH;
+      canvas.getContext('2d').drawImage(bufCanvas, 0, 0);
+
+      // Live B&W vs Colour preview filter
+      const curPageColor = pageColors ? pageColors[startPage - 1] : null;
+      const showGray = state.colorMode === 'bw' || (state.colorMode === 'auto' && curPageColor === 'bw');
+      canvas.style.filter = showGray ? 'grayscale(100%) contrast(1.04)' : 'none';
+
+      const orientLabel = isLandscape ? 'Landscape' : 'Portrait';
+      const nUpLabel = nUp > 1 ? ` · ${nUp}-up` : '';
+      document.getElementById('page-indicator').textContent = `${nUp > 1 ? 'Sheet ' : ''}${currentPage} of ${totalSheets} · ${orientLabel}${nUpLabel}`;
       document.getElementById('prev-page-btn').disabled = currentPage <= 1;
-      document.getElementById('next-page-btn').disabled = currentPage >= pdfDoc.numPages;
+      document.getElementById('next-page-btn').disabled = currentPage >= totalSheets;
     }
 
     document.getElementById('prev-page-btn').addEventListener('click', async () => {
       if (pdfDoc && currentPage > 1) { currentPage--; await renderPage(); }
     });
     document.getElementById('next-page-btn').addEventListener('click', async () => {
-      if (pdfDoc && currentPage < pdfDoc.numPages) { currentPage++; await renderPage(); }
+      const totalSheets = pdfDoc ? Math.max(1, Math.ceil(pdfDoc.numPages / (state.pagesPerSheet || 1))) : 1;
+      if (pdfDoc && currentPage < totalSheets) { currentPage++; await renderPage(); }
     });
 
     init();

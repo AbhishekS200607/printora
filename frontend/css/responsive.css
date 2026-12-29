@@ -74,20 +74,30 @@
 }
 
 @media (max-width: 767px) {
+  body.print-page .desktop-split {
+    padding: 12px 12px calc(136px + env(safe-area-inset-bottom));
+  }
+
   body.print-page .glass-card {
-    padding: 14px;
-    gap: 12px;
+    padding: 12px;
+    gap: 10px;
   }
 
   body.print-page .grouped-row {
-    padding: 10px 12px;
-    min-height: 48px;
+    padding: 9px 12px;
+    min-height: 46px;
     gap: 8px;
   }
 
+  body.print-page .setting-label {
+    font-size: 0.86rem;
+    white-space: nowrap;
+  }
+
   body.print-page .capsule-btn {
-    padding: 0 10px;
-    font-size: 0.8rem;
+    padding: 0 9px;
+    min-height: 34px;
+    font-size: 0.78rem;
     white-space: nowrap;
   }
 }
