@@ -283,6 +283,32 @@ export const repo = {
     return safe;
   },
 
+  async updatePrinterCapabilities(printerId, caps) {
+    const now = new Date().toISOString();
+    const allowed = {
+      supports_color: Boolean(caps.supports_color),
+      supports_bw: caps.supports_bw !== false,
+      supports_duplex: Boolean(caps.supports_duplex),
+      supported_paper_sizes: Array.isArray(caps.supported_paper_sizes) && caps.supported_paper_sizes.length
+        ? caps.supported_paper_sizes
+        : ['A4'],
+      updated_at: now
+    };
+    if (!env.localDevMode) {
+      const { data, error } = await getSupabaseAdmin()
+        .from('printer_capabilities')
+        .upsert({ printer_id: printerId, ...allowed }, { onConflict: 'printer_id' })
+        .select()
+        .single();
+      if (error) throw error;
+      return data;
+    }
+    const existing = localStore.printer_capabilities.get(printerId) || { printer_id: printerId, max_copies: 50, max_pages_per_job: 200 };
+    const updated = { ...existing, ...allowed };
+    localStore.printer_capabilities.set(printerId, updated);
+    return updated;
+  },
+
   // ---------- Pricing Rules ----------
   async listPricingRules() {
     if (!env.localDevMode) {

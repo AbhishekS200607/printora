@@ -84,6 +84,15 @@ export async function printersRoutes(fastify) {
     return { ok: true, printer: updated };
   });
 
+  // Printer Agent: report real hardware capabilities discovered from CUPS
+  fastify.post('/api/agent/capabilities', async (request) => {
+    const printer = await authenticatePrinterAgent(request);
+    const updatedCaps = await repo.updatePrinterCapabilities(printer.id, request.body || {});
+    const fullPrinter = await repo.getPrinterByIdOrCode(printer.id);
+    realtimeHub.broadcast('printer.updated', fullPrinter, { public: true });
+    return { ok: true, capabilities: updatedCaps };
+  });
+
   // Printer Agent: claim next queued job atomically
   fastify.post('/api/agent/claim', async (request) => {
     const printer = await authenticatePrinterAgent(request);

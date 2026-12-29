@@ -286,3 +286,58 @@ test('Fix 7: validateProductionConfig refuses startup with default secrets, loca
     if (prevAllowMock !== undefined) process.env.ALLOW_MOCK_PAYMENTS = prevAllowMock;
   }
 });
+
+test('Fix 8: Agent reports real capabilities and backend rejects unsupported options', async () => {
+  const { buildApp } = await import('../../src/app.js');
+  const { PDFDocument } = await import('pdf-lib');
+  resetLocalStore();
+  const app = await buildApp();
+
+  const headers = { 'x-printer-station': 'LIB-01', 'x-printer-token': 'agent-secret-lib-01' };
+
+  // Real printer reports it is B/W-only, no duplex, A4-only
+  const capRes = await app.inject({
+    method: 'POST',
+    url: '/api/agent/capabilities',
+    headers,
+    payload: {
+      supports_color: false,
+      supports_bw: true,
+      supports_duplex: false,
+      supported_paper_sizes: ['A4']
+    }
+  });
+  assert.equal(capRes.statusCode, 200);
+  assert.equal(capRes.json().capabilities.supports_color, false);
+
+  // Guest uploads PDF and tries to request color -> rejected with UNSUPPORTED_OPTION
+  const g = await app.inject({ method: 'POST', url: '/api/auth/guest' });
+  const rawC = g.headers['set-cookie'];
+  const cookie = (Array.isArray(rawC) ? rawC[0] : rawC).split(';')[0];
+
+  const doc = await PDFDocument.create(); doc.addPage();
+  const buf = Buffer.from(await doc.save());
+  const b = '----Fix8Bound';
+  const payload = Buffer.concat([
+    Buffer.from(`--${b}\r\nContent-Disposition: form-data; name="file"; filename="t.pdf"\r\nContent-Type: application/pdf\r\n\r\n`),
+    buf,
+    Buffer.from(`\r\n--${b}--\r\n`)
+  ]);
+  const up = await app.inject({
+    method: 'POST',
+    url: '/api/files/upload',
+    headers: { cookie, 'content-type': `multipart/form-data; boundary=${b}` },
+    payload
+  });
+
+  const badJob = await app.inject({
+    method: 'POST',
+    url: '/api/jobs',
+    headers: { cookie },
+    payload: { fileId: up.json().fileId, printerId: 'LIB-01', colorMode: 'color' }
+  });
+  assert.equal(badJob.statusCode, 400);
+  assert.equal(badJob.json().error.code, 'UNSUPPORTED_OPTION');
+
+  await app.close();
+});
