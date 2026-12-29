@@ -150,3 +150,58 @@ test('Fix 4: Failed/REVIEW_REQUIRED job blocks queue and heartbeat cannot overwr
 
   await app.close();
 });
+
+test('Fix 5: Long-running job renews lease, prevents double-claim, and Pi reboot recovers without auto-reprinting', async () => {
+  const { buildApp } = await import('../../src/app.js');
+  const { runPrinterHealthPass } = await import('../../src/workers/printer-health.worker.js');
+  resetLocalStore();
+  const app = await buildApp();
+
+  const cupsPrinter = localStore.printers.get('11111111-1111-4111-8111-111111111102');
+  cupsPrinter.driver_type = 'cups';
+  const headers = { 'x-printer-station': 'ENG-02', 'x-printer-token': 'agent-secret-eng-02' };
+
+  const j1 = await repo.createPrintJob({
+    order_code: 'SP-FIX5-1', printer_id: cupsPrinter.id,
+    user_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', guest_session_id: null,
+    status: 'QUEUED', document_name: 'long.pdf', total_pdf_pages: 50, page_range: 'all',
+    selected_pages_count: 50, copies: 1, color_mode: 'bw', paper_size: 'A4', duplex: false,
+    unit_price_paise: 200, total_amount_paise: 10000, queued_at: new Date(Date.now() - 2000).toISOString()
+  });
+  const j2 = await repo.createPrintJob({
+    order_code: 'SP-FIX5-2', printer_id: cupsPrinter.id,
+    user_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', guest_session_id: null,
+    status: 'QUEUED', document_name: 'second.pdf', total_pdf_pages: 1, page_range: 'all',
+    selected_pages_count: 1, copies: 1, color_mode: 'bw', paper_size: 'A4', duplex: false,
+    unit_price_paise: 200, total_amount_paise: 200, queued_at: new Date().toISOString()
+  });
+
+  // Claim j1 -> FIFO picks j1
+  const c1 = await app.inject({ method: 'POST', url: '/api/agent/claim', headers });
+  assert.equal(c1.json().job.id, j1.id);
+  const leaseToken = c1.json().leaseToken;
+
+  // Simulate 90s passing while agent is still actively sending PRINTING progress -> renews lease
+  cupsPrinter.lease_expires_at = new Date(Date.now() - 1000).toISOString();
+  await app.inject({
+    method: 'POST',
+    url: `/api/agent/jobs/${j1.id}/status`,
+    headers,
+    payload: { status: 'PRINTING', pagesPrinted: 25, leaseToken }
+  });
+  assert.ok(new Date(cupsPrinter.lease_expires_at).getTime() > Date.now() + 60000);
+
+  // Second claim must return null while j1 is PRINTING
+  const c2 = await app.inject({ method: 'POST', url: '/api/agent/claim', headers });
+  assert.equal(c2.json().job, null);
+
+  // Simulate Pi reboot mid-print (lease expires without renewal) -> health pass flags REVIEW_REQUIRED (never auto-reprints)
+  cupsPrinter.lease_expires_at = new Date(Date.now() - 1000).toISOString();
+  await runPrinterHealthPass();
+  assert.equal(localStore.print_jobs.get(j1.id).status, 'REVIEW_REQUIRED');
+  assert.equal(cupsPrinter.status, 'offline');
+  // j2 stays safely QUEUED
+  assert.equal(localStore.print_jobs.get(j2.id).status, 'QUEUED');
+
+  await app.close();
+});

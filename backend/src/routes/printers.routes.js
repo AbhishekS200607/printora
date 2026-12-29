@@ -102,7 +102,11 @@ export async function printersRoutes(fastify) {
     const job = await repo.getPrintJobById(request.params.jobId);
     if (!job || job.printer_id !== printer.id) throw Errors.notFound('Print job');
 
-    const { status, pagesPrinted, failureReason } = request.body || {};
+    const { status, pagesPrinted, failureReason, leaseToken } = request.body || {};
+    if (leaseToken && job.lease_token && leaseToken !== job.lease_token) {
+      throw Errors.conflict('Stale or mismatched printer lease token.');
+    }
+
     if (status === 'PRINTING') {
       const updated = await queueService.transitionState(job.id, 'PRINTING', {
         actorType: 'printer_agent',
@@ -112,6 +116,11 @@ export async function printersRoutes(fastify) {
           started_at: job.started_at || new Date().toISOString(),
           pages_printed: pagesPrinted ?? job.pages_printed
         }
+      });
+      // Renew printer lease while long job is actively printing so it cannot be reclaimed
+      await repo.updatePrinter(printer.id, {
+        lease_expires_at: new Date(Date.now() + 90 * 1000).toISOString(),
+        last_heartbeat_at: new Date().toISOString()
       });
       return { job: updated };
     }

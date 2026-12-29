@@ -504,11 +504,11 @@ export const repo = {
       return null;
     }
 
-    // Block queue until any FAILED or REVIEW_REQUIRED job on this printer is resolved by admin
-    const hasUnresolvedFailure = Array.from(localStore.print_jobs.values()).some(
-      (j) => j.printer_id === printerId && ['FAILED', 'REVIEW_REQUIRED'].includes(j.status)
+    // Block queue if any job is already ASSIGNED, PRINTING, FAILED, or REVIEW_REQUIRED on this printer
+    const hasActiveOrBlocked = Array.from(localStore.print_jobs.values()).some(
+      (j) => j.printer_id === printerId && ['ASSIGNED', 'PRINTING', 'FAILED', 'REVIEW_REQUIRED'].includes(j.status)
     );
-    if (hasUnresolvedFailure) return null;
+    if (hasActiveOrBlocked) return null;
 
     const queued = Array.from(localStore.print_jobs.values())
       .filter((j) => j.printer_id === printerId && j.status === 'QUEUED')
