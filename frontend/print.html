@@ -19,7 +19,7 @@
         <a href="/upload.html" class="back-btn" aria-label="Back to upload">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
         </a>
-        <h1 class="large-title" style="font-size:1.35rem;white-space:nowrap;">Print settings</h1>
+        <h1 class="large-title" style="font-size:1.25rem;white-space:nowrap;">Print settings</h1>
       </div>
       <div class="row-wrap" style="gap:6px;flex-wrap:nowrap;">
         <span id="station-badge" class="status-pill online"><span class="status-pill-dot"></span><span id="station-badge-text">...</span></span>
@@ -172,7 +172,7 @@
       const disp = getStationDisplay(p);
       const badgeEl = document.getElementById('station-badge');
       badgeEl.className = `status-pill ${disp.pillClass}`;
-      document.getElementById('station-badge-text').textContent = `${p.station_code} · ${disp.label}`;
+      document.getElementById('station-badge-text').textContent = disp.label;
       if (!disp.isOnline) {
         document.getElementById('print-offline-banner').style.display = 'block';
       }
