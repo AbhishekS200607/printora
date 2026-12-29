@@ -14,8 +14,6 @@ body {
   line-height: 1.5;
   color: var(--text);
   background-color: var(--bg);
-  background-image: var(--bg-gradient);
-  background-attachment: fixed;
   min-height: 100dvh;
   overflow-x: hidden;
   padding-bottom: env(safe-area-inset-bottom);

@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Welcome — printora.</title>
+  <meta name="description" content="Printora — Printing, Simplified. Fast self-service document printing." />
+  <link rel="icon" type="image/svg+xml" href="/assets/icons/favicon.svg" />
+  <link rel="stylesheet" href="/css/tokens.css" />
+  <link rel="stylesheet" href="/css/reset.css" />
+  <link rel="stylesheet" href="/css/global.css" />
+  <link rel="stylesheet" href="/css/components.css" />
+  <link rel="stylesheet" href="/css/animations.css" />
+  <link rel="stylesheet" href="/css/responsive.css" />
+</head>
+<body>
+  <main class="mobile-shell page-enter" style="min-height:100dvh;display:flex;flex-direction:column;justify-content:space-between;padding-bottom:max(28px, env(safe-area-inset-bottom));">
+    <header class="app-header">
+      <a href="/welcome.html" class="brand-wordmark">printora<span class="brand-wordmark-dot">.</span></a>
+      <button id="theme-toggle-btn" type="button" class="theme-toggle" aria-label="Toggle theme"></button>
+    </header>
+
+    <section class="stack-lg" style="margin:auto 0;padding:24px 0;">
+      <div class="card-dark stack-md" style="padding:24px;">
+        <span style="display:inline-flex;align-items:center;gap:8px;width:fit-content;padding:5px 12px;border-radius:var(--radius-pill);background:var(--surface-dark-elevated);color:var(--primary);font-size:0.8rem;font-weight:700;">
+          <span style="width:7px;height:7px;border-radius:50%;background:var(--primary);"></span>
+          Self-Service Campus Printing
+        </span>
+        <h1 class="large-title" style="font-size:2.3rem;color:var(--text-on-dark);">Print in seconds. No queues.</h1>
+        <p style="color:var(--text-on-dark-muted);font-size:0.98rem;">
+          Upload your PDF, pick pages and colour, pay via QR, and collect at the station.
+        </p>
+      </div>
+
+      <div class="stack-sm">
+        <button id="continue-guest-btn" type="button" class="btn btn-primary btn-block" style="min-height:52px;font-size:1rem;font-weight:700;">
+          Continue as guest
+        </button>
+        <a href="/login.html" class="btn btn-dark btn-block" style="min-height:50px;font-size:0.98rem;">
+          Log in
+        </a>
+        <a href="/register.html" class="btn btn-secondary btn-block" style="min-height:50px;font-size:0.98rem;">
+          Create account
+        </a>
+      </div>
+      <div id="welcome-error" class="field-error" style="text-align:center;"></div>
+    </section>
+
+    <p style="text-align:center;font-size:0.82rem;color:var(--text-secondary);">
+      Printing, Simplified.
+    </p>
+  </main>
+
+  <script type="module">
+    import { mountThemeToggleButton } from '/js/theme.js';
+    import { ensureGuestOrUserSession } from '/js/api.js';
+
+    mountThemeToggleButton(document.getElementById('theme-toggle-btn'));
+
+    const guestBtn = document.getElementById('continue-guest-btn');
+    const errEl = document.getElementById('welcome-error');
+
+    guestBtn.addEventListener('click', async () => {
+      guestBtn.disabled = true;
+      guestBtn.textContent = 'Starting session...';
+      errEl.textContent = '';
+      try {
+        await ensureGuestOrUserSession();
+        sessionStorage.setItem('printora_welcomed', '1');
+        window.location.href = '/';
+      } catch (err) {
+        errEl.textContent = err.message || 'Could not start guest session. Please retry.';
+        guestBtn.disabled = false;
+        guestBtn.textContent = 'Continue as guest';
+      }
+    });
+  </script>
+</body>
+</html>

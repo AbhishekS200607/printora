@@ -3,88 +3,41 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Profile & Preferences — printora.</title>
+  <title>Account — printora.</title>
   <link rel="icon" type="image/svg+xml" href="/assets/icons/favicon.svg" />
   <link rel="stylesheet" href="/css/tokens.css" />
   <link rel="stylesheet" href="/css/reset.css" />
   <link rel="stylesheet" href="/css/global.css" />
   <link rel="stylesheet" href="/css/components.css" />
   <link rel="stylesheet" href="/css/animations.css" />
+  <link rel="stylesheet" href="/css/responsive.css" />
 </head>
 <body>
-  <header class="topbar">
-    <div class="container topbar-inner">
-      <a href="/" class="brand-wordmark">printora<span class="brand-wordmark-dot">.</span></a>
-      <nav id="auth-nav" class="nav-links"></nav>
+  <main class="mobile-shell page-enter stack-lg">
+    <header class="app-header">
+      <div class="app-header-left">
+        <a href="/" class="brand-wordmark" style="font-size:1.25rem;">printora<span class="brand-wordmark-dot">.</span></a>
+      </div>
+      <button id="theme-toggle-btn" type="button" class="theme-toggle" aria-label="Toggle theme"></button>
+    </header>
+
+    <div id="account-root" class="stack-lg">
+      <!-- Loading skeleton -->
+      <div class="card stack-md">
+        <div class="skeleton" style="height:28px;width:55%;"></div>
+        <div class="skeleton" style="height:18px;width:40%;"></div>
+      </div>
+      <div class="card-dark" style="height:110px;"></div>
     </div>
-  </header>
-
-  <main class="container main-content page-enter" style="max-width:520px;">
-    <form id="profile-form" class="card stack-md">
-      <h1 class="page-title">Profile & Print Preferences</h1>
-
-      <div class="field">
-        <label class="field-label" for="fullName">Full Name</label>
-        <input id="fullName" class="input" type="text" />
-      </div>
-
-      <div class="field">
-        <label class="field-label" for="defaultColorMode">Default Color Mode</label>
-        <select id="defaultColorMode" class="select">
-          <option value="bw">Black & White</option>
-          <option value="color">Color</option>
-        </select>
-      </div>
-
-      <div class="field">
-        <label class="field-label" for="defaultPaperSize">Default Paper Size</label>
-        <select id="defaultPaperSize" class="select">
-          <option value="A4">A4</option>
-          <option value="A3">A3</option>
-          <option value="Letter">Letter</option>
-        </select>
-      </div>
-
-      <label style="display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer;">
-        <input id="defaultDuplex" type="checkbox" style="width:20px;height:20px;" />
-        <span>Prefer double-sided (duplex) by default</span>
-      </label>
-
-      <button type="submit" class="btn btn-primary btn-block">Save Preferences</button>
-      <button type="button" id="logout-btn" class="btn btn-secondary btn-block">Sign Out</button>
-    </form>
   </main>
 
+  <nav id="mobile-bottom-nav"></nav>
+
   <script type="module">
-    import { getCurrentSession, updateProfile, logout, renderAuthNav } from '/js/auth.js';
-    import { notify } from '/js/notifications.js';
-
-    const session = await getCurrentSession();
-    if (!session.authenticated) {
-      window.location.href = '/login.html';
-    }
-    renderAuthNav(document.getElementById('auth-nav'), session);
-
-    document.getElementById('fullName').value = session.user.fullName || '';
-    document.getElementById('defaultColorMode').value = session.user.preferences?.defaultColorMode || 'bw';
-    document.getElementById('defaultPaperSize').value = session.user.preferences?.defaultPaperSize || 'A4';
-    document.getElementById('defaultDuplex').checked = Boolean(session.user.preferences?.defaultDuplex);
-
-    document.getElementById('profile-form').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      await updateProfile({
-        fullName: document.getElementById('fullName').value,
-        defaultColorMode: document.getElementById('defaultColorMode').value,
-        defaultPaperSize: document.getElementById('defaultPaperSize').value,
-        defaultDuplex: document.getElementById('defaultDuplex').checked
-      });
-      notify('SUCCESS', 'Settings saved', 'Your default printing preferences were updated.');
-    });
-
-    document.getElementById('logout-btn').addEventListener('click', async () => {
-      await logout();
-      window.location.href = '/';
-    });
+    import { mountThemeToggleButton } from '/js/theme.js';
+    import { initAccountPage } from '/js/account.js';
+    mountThemeToggleButton(document.getElementById('theme-toggle-btn'));
+    initAccountPage();
   </script>
 </body>
 </html>

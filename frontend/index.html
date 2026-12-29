@@ -3,10 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>printora. — Printing, Simplified.</title>
+  <title>Home — printora.</title>
   <meta name="description" content="Printora — Printing, Simplified. Fast self-service document printing." />
   <link rel="icon" type="image/svg+xml" href="/assets/icons/favicon.svg" />
-  <link rel="modulepreload" href="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.7.76/pdf.min.mjs" />
   <link rel="stylesheet" href="/css/tokens.css" />
   <link rel="stylesheet" href="/css/reset.css" />
   <link rel="stylesheet" href="/css/global.css" />
@@ -16,88 +15,79 @@
 </head>
 <body>
   <main class="mobile-shell page-enter stack-lg">
-    <!-- Top App Bar -->
-    <header class="app-header">
-      <div>
-        <a href="/" class="brand-wordmark">printora<span class="brand-wordmark-dot">.</span></a>
-        <div class="brand-tagline">Printing, Simplified.</div>
+    <!-- Greeting Header -->
+    <header class="app-header" style="align-items:flex-start;">
+      <div class="stack-sm" style="gap:4px;">
+        <span class="brand-wordmark" style="font-size:1.15rem;">printora<span class="brand-wordmark-dot">.</span></span>
+        <h1 id="home-greeting" class="large-title">Hello, Guest</h1>
       </div>
-      <div class="row-wrap" style="gap:8px;">
-        <span id="printer-status-pill" class="status-pill online">
-          <span class="status-pill-dot"></span>
-          <span id="printer-status-text">Online</span>
-        </span>
-        <button id="theme-toggle-btn" type="button" class="back-btn" aria-label="Toggle theme"></button>
+      <div class="row-wrap" style="gap:8px;flex-wrap:nowrap;">
+        <button id="theme-toggle-btn" type="button" class="theme-toggle" aria-label="Toggle theme"></button>
+        <a id="home-avatar-link" href="/profile.html" aria-label="Account" style="width:44px;height:44px;border-radius:50%;background:var(--primary);color:var(--primary-ink);display:grid;place-items:center;font-weight:800;font-size:1rem;flex-shrink:0;">G</a>
       </div>
     </header>
 
-    <!-- Large Apple-like Title -->
+    <!-- Black Station Card -->
     <section class="stack-sm">
-      <h1 class="large-title">Ready to print?</h1>
-      <p style="color:var(--text-secondary);font-size:0.95rem;">Select a station and drop your PDF to begin.</p>
-    </section>
-
-    <!-- Station Grouped Card -->
-    <section class="glass-card no-mobile-blur" style="padding:14px 16px;" aria-label="Selected Print Station">
       <div class="row-between">
-        <div class="station-card-left">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/>
-          </svg>
-          <div>
-            <div id="station-name" style="font-weight:700;font-size:0.95rem;">Loading station...</div>
-            <div id="station-location" style="font-size:0.84rem;color:var(--text-secondary);">Checking availability</div>
+        <span style="font-size:0.875rem;font-weight:600;color:var(--text-secondary);">Active station</span>
+        <a href="/welcome.html" style="font-size:0.82rem;font-weight:600;color:var(--text-secondary);">Welcome</a>
+      </div>
+      <div id="station-card-wrap" class="card-dark stack-md" aria-label="Selected Print Station">
+        <div class="row-between">
+          <div style="min-width:0;">
+            <div id="station-name" style="font-weight:800;font-size:1.08rem;">Loading station...</div>
+            <div id="station-location" style="font-size:0.84rem;color:var(--text-on-dark-muted);margin-top:2px;">Checking availability</div>
           </div>
+          <span id="printer-status-pill" class="status-pill online" style="flex-shrink:0;">
+            <span class="status-pill-dot"></span>
+            <span id="printer-status-text">Online</span>
+          </span>
         </div>
-        <button id="switch-station-btn" type="button" class="btn btn-secondary" style="min-height:40px;padding:0 14px;font-size:0.84rem;">Switch</button>
+        <div class="row-between" style="padding-top:4px;border-top:1px solid var(--border-dark);">
+          <div style="font-size:0.88rem;color:var(--text-on-dark-muted);">
+            Queue: <strong id="station-queue-count" style="color:var(--primary);">—</strong>
+          </div>
+          <button id="switch-station-btn" type="button" class="btn" style="min-height:38px;padding:0 16px;font-size:0.85rem;background:var(--text-on-dark);color:var(--surface-dark);">
+            Switch
+          </button>
+        </div>
+      </div>
+      <div id="station-error-wrap" class="card stack-sm" style="display:none;border-color:var(--error);">
+        <div id="station-error-msg" style="font-size:0.9rem;color:var(--error);font-weight:600;"></div>
+        <button id="retry-home-btn" type="button" class="btn btn-dark" style="min-height:40px;width:fit-content;">Retry</button>
       </div>
     </section>
 
-    <!-- Glass Upload Dropzone -->
-    <section id="upload-dropzone" class="upload-box glass-card" tabindex="0" role="button" aria-label="Choose a PDF file to print" style="border:1.5px dashed var(--mint-border);">
-      <input id="pdf-file-input" type="file" accept="application/pdf,.pdf" class="sr-only" />
-      <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-        <polyline points="14 2 14 8 20 8"/>
-        <rect x="7" y="13" width="10" height="5" rx="1" fill="var(--primary)" stroke="none"/>
-        <text x="12" y="17" text-anchor="middle" fill="#FFFFFF" font-size="4.5" font-weight="700" font-family="sans-serif" stroke="none">PDF</text>
-      </svg>
-      <button id="choose-pdf-btn" type="button" class="btn btn-primary" style="padding:0 28px;">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>
-        </svg>
-        <span>Choose PDF</span>
-      </button>
-      <span id="max-size-label" style="font-size:0.875rem;color:var(--text-secondary);">PDF files up to 20 MB</span>
+    <!-- Orange Print a Document Card -->
+    <a href="/upload.html" class="card-orange row-between" style="text-decoration:none;">
+      <div class="stack-sm" style="gap:3px;">
+        <span style="font-size:1.15rem;font-weight:800;color:var(--primary-ink);">Print a document</span>
+        <span style="font-size:0.86rem;font-weight:500;color:var(--primary-ink);opacity:0.85;">Select a PDF up to 20 MB</span>
+      </div>
+      <span style="width:44px;height:44px;border-radius:50%;background:var(--surface-dark);color:var(--text-on-dark);display:grid;place-items:center;font-size:1.2rem;font-weight:700;flex-shrink:0;" aria-hidden="true">→</span>
+    </a>
+
+    <!-- Two Stat Cards -->
+    <section style="display:grid;grid-template-columns:1fr 1fr;gap:12px;" aria-label="Your Print Summary">
+      <div class="card stack-sm" style="gap:4px;">
+        <span id="stat-jobs-count" style="font-size:1.75rem;font-weight:800;line-height:1.1;">—</span>
+        <span style="font-size:0.84rem;font-weight:600;color:var(--text-secondary);">Print jobs</span>
+      </div>
+      <div class="card-dark stack-sm" style="gap:4px;">
+        <span id="stat-total-spend" style="font-size:1.75rem;font-weight:800;line-height:1.1;color:var(--primary);">—</span>
+        <span style="font-size:0.84rem;font-weight:600;color:var(--text-on-dark-muted);">Total spent</span>
+      </div>
     </section>
-
-    <div id="upload-progress-wrap" style="display:none;"></div>
-
-    <!-- Desktop / Tablet Footer Nav -->
-    <footer id="home-footer-nav" class="row-wrap" style="justify-content:center;padding-top:4px;"></footer>
   </main>
 
-  <!-- Apple-like Mobile Bottom Tab Bar (< 768px) -->
-  <nav class="mobile-tab-bar" aria-label="Primary Mobile Navigation">
-    <a href="/" class="mobile-tab-item active">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
-      <span>Print</span>
-    </a>
-    <a href="/history.html" class="mobile-tab-item">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-      <span>My Jobs</span>
-    </a>
-    <a href="/login.html" class="mobile-tab-item">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-      <span>Account</span>
-    </a>
-  </nav>
+  <nav id="mobile-bottom-nav"></nav>
 
   <script type="module">
     import { mountThemeToggleButton } from '/js/theme.js';
-    import { initHomePage } from '/js/app.js';
+    import { initHomeDashboard } from '/js/home.js';
     mountThemeToggleButton(document.getElementById('theme-toggle-btn'));
-    initHomePage();
+    initHomeDashboard();
   </script>
 </body>
 </html>
