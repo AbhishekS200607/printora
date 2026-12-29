@@ -16,8 +16,8 @@ export function mountSliderConfirm(container, { label = 'Slide to confirm', onCo
              aria-label="${label}">→</div>
       </div>
       <div class="sr-only" aria-live="polite" data-slider-live></div>
-      <button type="button" class="btn btn-ghost btn-block" style="min-height:44px;font-size:0.875rem;" data-accessible-confirm>
-        Or tap here to confirm order
+      <button type="button" class="btn btn-secondary btn-block" style="min-height:44px;font-size:0.875rem;box-shadow:var(--shadow-sm);" data-accessible-confirm>
+        Confirm order
       </button>
     </div>
   `;

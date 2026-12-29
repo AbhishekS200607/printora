@@ -59,7 +59,7 @@ export async function initHomeDashboard() {
       lowerSectionEl.innerHTML = `
         <div class="row-between">
           <span style="font-size:0.875rem;font-weight:600;color:var(--text-secondary);">Recent jobs</span>
-          <a href="/history.html" style="font-size:0.84rem;font-weight:700;color:var(--primary);">View all</a>
+          <a href="/history.html" class="btn btn-secondary" style="min-height:34px;padding:0 14px;font-size:0.82rem;">View all</a>
         </div>
         <div class="stack-sm">
           ${recent.map((j) => {
