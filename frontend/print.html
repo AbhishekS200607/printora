@@ -388,7 +388,13 @@
       }
       errEl.textContent = '';
       if (splitEl) {
-        if (rangeRes.colorCount !== null && rangeRes.bwCount !== null) {
+        if (!printer?.capabilities?.supports_color) {
+          splitEl.style.display = 'block';
+          const hasColor = rangeRes.colorCount > 0;
+          splitEl.textContent = hasColor
+            ? `${rangeRes.colorCount} Colour page(s) detected · ${printer.station_code} supports B&W only (switch to LIB-01 for Colour)`
+            : `${printer.station_code} supports B&W only (switch to LIB-01 for Colour)`;
+        } else if (rangeRes.colorCount !== null && rangeRes.bwCount !== null) {
           splitEl.style.display = 'block';
           splitEl.textContent = `${rangeRes.colorCount} Color · ${rangeRes.bwCount} B&W pages`;
         } else {
