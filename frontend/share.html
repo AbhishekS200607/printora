@@ -35,6 +35,10 @@
     </section>
 
     <section id="share-hub-main" class="stack-md" style="display:none;">
+      <article id="share-issue-banner" class="card stack-sm" style="display:none;border-color:var(--error);background:rgba(220,38,38,0.08);" role="alert">
+        <strong style="color:var(--error);font-size:0.95rem;">Printer Issue — Payment Collection Paused</strong>
+        <p id="share-issue-text" style="font-size:0.85rem;color:var(--text);"></p>
+      </article>
       <article class="card stack-md">
         <div class="row-between" style="flex-wrap:wrap;gap:10px;">
           <div>
@@ -138,7 +142,11 @@
 
       async function loadShareState() {
         try {
-          const data = await apiFetch(`/files/${encodeURIComponent(fileId)}/share/orders`);
+          const [data, printersRes] = await Promise.all([
+            apiFetch(`/files/${encodeURIComponent(fileId)}/share/orders`),
+            apiFetch('/printers').catch(() => ({ printers: [] }))
+          ]);
+          const printers = printersRes?.printers || [];
           if (data.filename) fileNameEl.textContent = data.filename;
           const isRevoked = Boolean(data.revokedAt);
           const isExpired = data.expiresAt && new Date(data.expiresAt).getTime() <= Date.now();
@@ -162,6 +170,33 @@
           }
 
           const orders = data.orders || [];
+          const issueBanner = document.getElementById('share-issue-banner');
+          const issueText = document.getElementById('share-issue-text');
+          const failedOrder = orders.find((o) => ['FAILED', 'REVIEW_REQUIRED'].includes(o.status));
+          const usedStations = new Set(orders.map((o) => o.stationCode).filter(Boolean));
+          const preferredStation = localStorage.getItem('sp_station_code');
+          if (preferredStation) usedStations.add(preferredStation);
+          const brokenStation = printers.find((p) => {
+            if (!usedStations.has(p.station_code)) return false;
+            const st = String(p.status || 'online').toLowerCase();
+            return st !== 'online' || Number(p.paper_sheets ?? 500) <= 0 || Number(p.paper_level ?? 100) <= 0 || Number(p.toner_level ?? 100) <= 0;
+          });
+          if (issueBanner && issueText) {
+            if (brokenStation) {
+              const reason = Number(brokenStation.toner_level ?? 100) <= 0 || brokenStation.status === 'out_of_toner'
+                ? 'out of ink/toner'
+                : Number(brokenStation.paper_sheets ?? 500) <= 0 || Number(brokenStation.paper_level ?? 100) <= 0 || brokenStation.status === 'out_of_paper'
+                  ? 'out of paper'
+                  : `station is ${brokenStation.status}`;
+              issueText.textContent = `${brokenStation.name} (${brokenStation.station_code}) is ${reason}. New payments at this station are stopped until refilled. You can close this link or ask classmates to pick another station.`;
+              issueBanner.style.display = 'flex';
+            } else if (failedOrder) {
+              issueText.textContent = `Order ${failedOrder.orderCode} reported an issue: ${failedOrder.failureReason || failedOrder.status}. Check the station or close this link.`;
+              issueBanner.style.display = 'flex';
+            } else {
+              issueBanner.style.display = 'none';
+            }
+          }
           const summaryEl = document.getElementById('share-orders-summary');
           if (summaryEl) {
             if (orders.length) {
@@ -197,6 +232,7 @@
                   <div>
                     <strong style="color:var(--text);">${escapeHtml(o.displayName || 'Guest')}</strong>
                     <div style="font-size:0.78rem;">${escapeHtml(o.orderCode)}${o.stationCode ? ` · ${escapeHtml(o.stationCode)}` : ''} · ${o.copies} cop${o.copies > 1 ? 'ies' : 'y'} · ${escapeHtml(o.colorMode === 'color' ? 'Colour' : o.colorMode === 'auto' ? 'Smart Split' : 'B&W')}</div>
+                    ${o.failureReason ? `<div style="font-size:0.76rem;color:var(--error);margin-top:2px;">${escapeHtml(o.failureReason)}</div>` : ''}
                   </div>
                   <div style="text-align:right;">
                     ${o.releasePin ? `<a href="/release.html${o.stationCode ? `?station=${encodeURIComponent(o.stationCode)}` : ''}" class="demo-pill" style="font-size:0.78rem;padding:2px 8px;margin-right:4px;text-decoration:none;">PIN: <strong>${escapeHtml(o.releasePin)}</strong></a>` : ''}

@@ -161,3 +161,24 @@ export function calculatePrintPrice(pricingRules, {
     currency: 'INR'
   };
 }
+
+/**
+ * Ensures a printer has enough paper, ink/toner, and is online before accepting a job or payment.
+ */
+export function assertPrinterCanAcceptJob(printer, sheetsNeeded, availableSheets) {
+  if (!printer || !printer.is_enabled) {
+    throw Errors.conflict('Selected printer station is unavailable. Please switch stations.');
+  }
+  const status = String(printer.status || 'online').toLowerCase();
+  if (status === 'out_of_toner' || Number(printer.toner_level ?? 100) <= 0) {
+    throw Errors.conflict('This station is out of ink/toner. Payment collection is paused until refilled.');
+  }
+  if (status === 'out_of_paper' || Number(printer.paper_level ?? 100) <= 0 || sheetsNeeded > availableSheets) {
+    throw Errors.conflict(
+      `This station needs a paper refill (only ${availableSheets} sheets available). Please switch stations or wait for a refill.`
+    );
+  }
+  if (['offline', 'error', 'maintenance'].includes(status)) {
+    throw Errors.conflict(`This station is currently ${status}. Payment collection is paused — please switch stations.`);
+  }
+}

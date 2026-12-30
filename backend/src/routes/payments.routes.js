@@ -9,6 +9,7 @@ import { requireActor, requireAdmin, assertJobOwnership } from '../middleware/au
 import { createRateLimiter } from '../middleware/rate-limit.js';
 import { Errors } from '../utils/errors.js';
 import { gmailObserverService } from '../payments/gmail-observer.service.js';
+import { assertPrinterCanAcceptJob } from '../services/pricing.service.js';
 
 export async function paymentsRoutes(fastify) {
   const paymentLimiter = createRateLimiter({
@@ -28,18 +29,14 @@ export async function paymentsRoutes(fastify) {
     if (!job) throw Errors.notFound('Print job');
     assertJobOwnership(actor, job);
 
-    // Paper sheet reservation check before taking payment
+    // Paper, ink/toner, and station status check before taking payment
     const printer = await repo.getPrinterByIdOrCode(job.printer_id);
     if (printer) {
       const sheetsNeeded = Number(job.sheets_needed || job.selected_pages_count * (job.copies || 1) || 1);
       const reserved = await repo.getReservedSheetsForPrinter(printer.id);
       const paperSheets = Number(printer.paper_sheets ?? 500);
       const availableSheets = Math.max(0, paperSheets - reserved);
-      if (sheetsNeeded > availableSheets) {
-        throw Errors.conflict(
-          `This station needs a paper refill (only ${availableSheets} sheets available). Please switch stations or wait for a refill.`
-        );
-      }
+      assertPrinterCanAcceptJob(printer, sheetsNeeded, availableSheets);
     }
 
     const payment = await paymentService.createPaymentSession({ job, idempotencyKey });

@@ -3,7 +3,7 @@ import { env } from '../config/env.js';
 import { repo } from '../repositories/store.repository.js';
 import { validatePdfBuffer, parseAndValidatePageRange } from '../services/pdf.service.js';
 import { isOfficeFile, convertOfficeToPdf } from '../services/office-convert.service.js';
-import { validateCapabilities, calculatePrintPrice, calculateSheetsNeeded } from '../services/pricing.service.js';
+import { validateCapabilities, calculatePrintPrice, calculateSheetsNeeded, assertPrinterCanAcceptJob } from '../services/pricing.service.js';
 import { storageService } from '../services/storage.service.js';
 import { queueService } from '../printing/queue.service.js';
 import { virtualSimulator } from '../printing/simulator.service.js';
@@ -239,11 +239,7 @@ export async function jobsRoutes(fastify) {
     const reservedSheets = await repo.getReservedSheetsForPrinter(printer.id);
     const paperSheets = Number(printer.paper_sheets ?? 500);
     const availableSheets = Math.max(0, paperSheets - reservedSheets);
-    if (sheetsNeeded > availableSheets) {
-      throw Errors.conflict(
-        `This station needs a paper refill (only ${availableSheets} sheets available). Please switch stations or wait for a refill.`
-      );
-    }
+    assertPrinterCanAcceptJob(printer, sheetsNeeded, availableSheets);
 
     const orderExpiresAt = new Date(Date.now() + env.paymentSessionTtlMinutes * 60 * 1000).toISOString();
     const cleanPayerLabel = String(payerLabel || buyerLabel || '').trim().slice(0, 40);

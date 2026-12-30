@@ -421,11 +421,11 @@ export const repo = {
   async listJobsByShareCode(shareCode, fileId = null) {
     const code = String(shareCode || '').trim();
     if (!code && !fileId) return [];
-    const VISIBLE = ['HELD', 'QUEUED', 'ASSIGNED', 'PRINTING', 'COMPLETED', 'REVIEW_REQUIRED'];
+    const VISIBLE = ['HELD', 'QUEUED', 'ASSIGNED', 'PRINTING', 'COMPLETED', 'FAILED', 'REVIEW_REQUIRED'];
     if (!env.localDevMode) {
       let q = getSupabaseAdmin()
         .from('print_jobs')
-        .select('id, order_code, printer_id, user_id, payer_label, buyer_label, copies, color_mode, status, release_pin, selected_pages_count, pages_printed, created_at')
+        .select('id, order_code, printer_id, user_id, payer_label, buyer_label, copies, color_mode, status, failure_reason, release_pin, selected_pages_count, pages_printed, created_at')
         .in('status', VISIBLE)
         .order('created_at', { ascending: false })
         .limit(100);
@@ -472,6 +472,7 @@ export const repo = {
         status: j.status,
         selectedPagesCount: j.selected_pages_count || 0,
         pagesPrinted: j.pages_printed || 0,
+        failureReason: j.failure_reason || null,
         releasePin: j.status === 'HELD' ? (j.release_pin || null) : null,
         paidAt: payByJob.get(j.id) || j.created_at,
         createdAt: j.created_at
@@ -493,6 +494,7 @@ export const repo = {
         status: j.status,
         selectedPagesCount: j.selected_pages_count || 0,
         pagesPrinted: j.pages_printed || 0,
+        failureReason: j.failure_reason || null,
         releasePin: j.status === 'HELD' ? (j.release_pin || null) : null,
         paidAt: pay?.confirmed_at || j.created_at,
         createdAt: j.created_at
