@@ -60,7 +60,11 @@
             <div class="stack-sm" style="flex:1;min-width:200px;">
               <div style="font-size:0.78rem;font-weight:700;text-transform:uppercase;color:var(--text-secondary);">Share Link</div>
               <div id="share-url-text" style="font-size:0.84rem;word-break:break-all;padding:10px;border-radius:12px;background:var(--surface-muted);"></div>
-              <button id="share-copy-btn" type="button" class="btn btn-secondary" style="width:fit-content;min-height:38px;">Copy Link</button>
+              <div class="row-wrap" style="gap:8px;">
+                <button id="share-copy-btn" type="button" class="btn btn-secondary" style="min-height:38px;">Copy Link</button>
+                <a id="share-print-own-btn" href="/print.html" class="btn btn-primary" style="min-height:38px;">Print &amp; Pay My Copy</a>
+                <a href="/release.html" class="btn btn-secondary" style="min-height:38px;">Release at Printer (Enter PIN)</a>
+              </div>
             </div>
           </div>
         </div>
@@ -71,7 +75,7 @@
           <h2 style="font-size:1.05rem;font-weight:800;">Who Paid</h2>
           <button id="share-refresh-btn" type="button" class="btn btn-ghost" style="min-height:34px;padding:0 10px;font-size:0.82rem;">Refresh</button>
         </div>
-        <p style="font-size:0.82rem;color:var(--text-secondary);">Classmates enter their 4-digit OTP or scan the station QR when they arrive at the printer.</p>
+        <p style="font-size:0.82rem;color:var(--text-secondary);">Only you (the link creator) receive each paid order's 4-digit Collection PIN below. Enter the PIN at the printer to release &amp; print.</p>
         <div id="share-orders-list" class="stack-sm" style="font-size:0.86rem;color:var(--text-secondary);">Loading…</div>
       </article>
     </section>
@@ -126,6 +130,8 @@
             stateBadge.textContent = 'ACTIVE';
             statusText.textContent = `Expires ${formatIndianDateTime(data.expiresAt)}`;
             urlText.textContent = currentShareUrl;
+            const printOwnBtn = document.getElementById('share-print-own-btn');
+            if (printOwnBtn) printOwnBtn.href = `/print.html?share=${encodeURIComponent(data.shareCode)}`;
             qrBox.innerHTML = renderQrSvg(currentShareUrl, { sizePx: 140 });
           } else {
             activeBox.style.display = 'none';
