@@ -63,7 +63,7 @@
               <div class="row-wrap" style="gap:8px;">
                 <button id="share-copy-btn" type="button" class="btn btn-secondary" style="min-height:38px;">Copy Link</button>
                 <a id="share-print-own-btn" href="/print.html" class="btn btn-primary" style="min-height:38px;">Print &amp; Pay My Copy</a>
-                <a href="/release.html" class="btn btn-secondary" style="min-height:38px;">Release at Printer (Enter PIN)</a>
+                <a id="share-release-btn" href="/release.html" class="btn btn-secondary" style="min-height:38px;">Release at Printer (Enter PIN)</a>
               </div>
             </div>
           </div>
@@ -142,15 +142,20 @@
           }
 
           const orders = data.orders || [];
+          const firstHeld = orders.find((o) => o.status === 'HELD' && o.stationCode);
+          const releaseBtnEl = document.getElementById('share-release-btn');
+          if (releaseBtnEl) {
+            releaseBtnEl.href = firstHeld ? `/release.html?station=${encodeURIComponent(firstHeld.stationCode)}` : '/release.html';
+          }
           ordersEl.innerHTML = orders.length
             ? orders.map((o) => `
                 <div class="row-between" style="padding:10px 0;border-bottom:1px solid var(--border);gap:10px;">
                   <div>
                     <strong style="color:var(--text);">${escapeHtml(o.displayName || 'Guest')}</strong>
-                    <div style="font-size:0.78rem;">${escapeHtml(o.orderCode)} · ${o.copies} cop${o.copies > 1 ? 'ies' : 'y'} · ${escapeHtml(o.colorMode === 'color' ? 'Colour' : o.colorMode === 'auto' ? 'Smart Split' : 'B&W')}</div>
+                    <div style="font-size:0.78rem;">${escapeHtml(o.orderCode)}${o.stationCode ? ` · ${escapeHtml(o.stationCode)}` : ''} · ${o.copies} cop${o.copies > 1 ? 'ies' : 'y'} · ${escapeHtml(o.colorMode === 'color' ? 'Colour' : o.colorMode === 'auto' ? 'Smart Split' : 'B&W')}</div>
                   </div>
                   <div style="text-align:right;">
-                    ${o.releasePin ? `<span class="demo-pill" style="font-size:0.78rem;padding:2px 8px;margin-right:4px;">PIN: <strong>${escapeHtml(o.releasePin)}</strong></span>` : ''}
+                    ${o.releasePin ? `<a href="/release.html${o.stationCode ? `?station=${encodeURIComponent(o.stationCode)}` : ''}" class="demo-pill" style="font-size:0.78rem;padding:2px 8px;margin-right:4px;text-decoration:none;">PIN: <strong>${escapeHtml(o.releasePin)}</strong></a>` : ''}
                     <span class="badge ${statusBadgeClass(o.status)}">${escapeHtml(o.status)}</span>
                     <div style="font-size:0.74rem;margin-top:3px;">${escapeHtml(formatIndianDateTime(o.paidAt || o.createdAt))}</div>
                   </div>
@@ -201,6 +206,12 @@
 
       document.getElementById('share-refresh-btn').addEventListener('click', loadShareState);
       await loadShareState();
+      setInterval(() => {
+        if (!document.hidden) loadShareState();
+      }, 4000);
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) loadShareState();
+      });
     }
   </script>
 </body>

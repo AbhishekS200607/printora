@@ -425,7 +425,7 @@ export const repo = {
     if (!env.localDevMode) {
       let q = getSupabaseAdmin()
         .from('print_jobs')
-        .select('id, order_code, user_id, payer_label, buyer_label, copies, color_mode, status, release_pin, created_at')
+        .select('id, order_code, printer_id, user_id, payer_label, buyer_label, copies, color_mode, status, release_pin, created_at')
         .in('status', VISIBLE)
         .order('created_at', { ascending: false })
         .limit(100);
@@ -437,8 +437,17 @@ export const repo = {
       if (error) throw error;
       const jobIds = (jobs || []).map((j) => j.id);
       const userIds = Array.from(new Set((jobs || []).map((j) => j.user_id).filter(Boolean)));
+      const printerIds = Array.from(new Set((jobs || []).map((j) => j.printer_id).filter(Boolean)));
       const payByJob = new Map();
       const nameByUser = new Map();
+      const codeByPrinter = new Map();
+      if (printerIds.length > 0) {
+        const { data: prs } = await getSupabaseAdmin()
+          .from('printers')
+          .select('id, station_code')
+          .in('id', printerIds);
+        for (const pr of prs || []) codeByPrinter.set(pr.id, pr.station_code || null);
+      }
       if (jobIds.length > 0) {
         const { data: pays } = await getSupabaseAdmin()
           .from('payments')
@@ -456,6 +465,7 @@ export const repo = {
       }
       return (jobs || []).map((j) => ({
         orderCode: j.order_code,
+        stationCode: (j.printer_id && codeByPrinter.get(j.printer_id)) || null,
         displayName: (j.user_id && nameByUser.get(j.user_id)) || j.payer_label || j.buyer_label || 'Guest',
         copies: j.copies,
         colorMode: j.color_mode,
@@ -470,9 +480,11 @@ export const repo = {
       .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
     return jobs.map((j) => {
       const prof = j.user_id ? localStore.profiles.get(j.user_id) : null;
+      const printer = j.printer_id ? localStore.printers.get(j.printer_id) : null;
       const pay = Array.from(localStore.payments.values()).find((p) => p.job_id === j.id && p.status === 'SUCCEEDED');
       return {
         orderCode: j.order_code,
+        stationCode: printer?.station_code || null,
         displayName: prof?.full_name || j.payer_label || j.buyer_label || 'Guest',
         copies: j.copies,
         colorMode: j.color_mode,
