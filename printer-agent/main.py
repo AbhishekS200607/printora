@@ -16,8 +16,10 @@ HEADERS = {
 
 
 def build_adapter():
-    if DRIVER_MODE == "cups" and CUPS_PRINTER_NAME:
-        return CupsPrinterAdapter(CUPS_PRINTER_NAME)
+    if DRIVER_MODE == "cups":
+        if not CUPS_PRINTER_NAME.strip():
+            raise ValueError("SMARTPRINT_CUPS_PRINTER must be set when DRIVER_MODE=cups.")
+        return CupsPrinterAdapter(CUPS_PRINTER_NAME.strip())
     return VirtualPrinterAdapter()
 
 
@@ -133,6 +135,9 @@ def sync_capabilities(adapter):
 def main():
     if DRIVER_MODE == "cups" and not AGENT_TOKEN:
         print("[Printora Agent] ERROR: SMARTPRINT_AGENT_TOKEN must be set when DRIVER_MODE=cups.", file=sys.stderr)
+        sys.exit(1)
+    if DRIVER_MODE == "cups" and not CUPS_PRINTER_NAME.strip():
+        print("[Printora Agent] ERROR: SMARTPRINT_CUPS_PRINTER must be set when DRIVER_MODE=cups.", file=sys.stderr)
         sys.exit(1)
     adapter = build_adapter()
     print(f"[Printora Agent] Started for station {STATION_CODE} in {DRIVER_MODE} mode")
