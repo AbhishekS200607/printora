@@ -537,6 +537,34 @@ export const repo = {
     return null;
   },
 
+  async listExpiredPendingJobs(nowIso) {
+    const PENDING_STATUSES = ['DRAFT', 'VALIDATED', 'AWAITING_PAYMENT'];
+    if (!env.localDevMode) {
+      const results = [];
+      const pageSize = 500;
+      let offset = 0;
+      while (true) {
+        const { data, error } = await getSupabaseAdmin()
+          .from('print_jobs')
+          .select('*')
+          .in('status', PENDING_STATUSES)
+          .lt('expires_at', nowIso)
+          .order('expires_at', { ascending: true })
+          .range(offset, offset + pageSize - 1);
+        if (error) throw error;
+        if (!data || data.length === 0) break;
+        results.push(...data);
+        if (data.length < pageSize) break;
+        offset += pageSize;
+      }
+      return results;
+    }
+    const nowMs = new Date(nowIso).getTime();
+    return Array.from(localStore.print_jobs.values()).filter(
+      (j) => PENDING_STATUSES.includes(j.status) && j.expires_at && new Date(j.expires_at).getTime() < nowMs
+    );
+  },
+
   async updatePrintJob(id, updates) {
     const now = new Date().toISOString();
     if (!env.localDevMode) {

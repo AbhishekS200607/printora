@@ -395,3 +395,55 @@ test('GET /?station=CODE opens the app while GET / serves the landing page', asy
 
   await app.close();
 });
+
+test('Expiry worker expires overdue unpaid jobs beyond the newest 200 rows', async () => {
+  process.env.NODE_ENV = 'test';
+  resetLocalStore();
+  const { runExpiryPass } = await import('../../src/workers/expiry.worker.js');
+  const { repo } = await import('../../src/repositories/store.repository.js');
+
+  const past = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+  const future = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+
+  // Create 1 older overdue unpaid job first
+  const oldOverdue = await repo.createPrintJob({
+    order_code: 'OLD-OVERDUE',
+    printer_id: '11111111-1111-4111-8111-111111111111',
+    file_id: '22222222-2222-4222-8222-222222222222',
+    document_name: 'old.pdf',
+    total_pages: 1,
+    page_range: 'all',
+    selected_pages_count: 1,
+    copies: 1,
+    color_mode: 'bw',
+    duplex: false,
+    paper_size: 'A4',
+    price_paise: 200,
+    status: 'AWAITING_PAYMENT',
+    expires_at: past
+  });
+
+  // Seed 220 newer non-expired jobs so OLD-OVERDUE falls outside listPrintJobs({ limit: 200 })
+  for (let i = 0; i < 220; i++) {
+    await repo.createPrintJob({
+      order_code: `NEW-${i}`,
+      printer_id: '11111111-1111-4111-8111-111111111111',
+      file_id: '22222222-2222-4222-8222-222222222222',
+      document_name: `new-${i}.pdf`,
+      total_pages: 1,
+      page_range: 'all',
+      selected_pages_count: 1,
+      copies: 1,
+      color_mode: 'bw',
+      duplex: false,
+      paper_size: 'A4',
+      price_paise: 200,
+      status: 'AWAITING_PAYMENT',
+      expires_at: future
+    });
+  }
+
+  const res = await runExpiryPass();
+  assert.equal(res.expiredJobs, 1);
+  assert.equal((await repo.getPrintJobById(oldOverdue.id)).status, 'EXPIRED');
+});
