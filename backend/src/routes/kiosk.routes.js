@@ -116,7 +116,7 @@ export async function kioskRoutes(fastify) {
       throw Errors.notFound('Active held job for this OTP at this station');
     }
     const updated = await queueService.releaseHeldJob(job.id, {
-      actorType: 'kiosk',
+      actorType: 'system',
       actorId: printer.station_code,
       method: 'kiosk_otp'
     });

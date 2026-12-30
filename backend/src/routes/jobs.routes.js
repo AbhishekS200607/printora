@@ -414,7 +414,7 @@ export async function jobsRoutes(fastify) {
     }
 
     const updated = await queueService.releaseHeldJob(job.id, {
-      actorType: 'kiosk',
+      actorType: 'system',
       actorId: printer.station_code,
       method: 'otp'
     });
