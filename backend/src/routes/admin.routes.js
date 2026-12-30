@@ -6,6 +6,7 @@ import { virtualSimulator } from '../printing/simulator.service.js';
 import { storageService } from '../services/storage.service.js';
 import { runCleanupPass } from '../workers/cleanup.worker.js';
 import { realtimeHub } from '../services/realtime.service.js';
+import { kioskQrService } from '../services/kiosk-qr.service.js';
 import { paymentReconciliationService } from '../payments/reconciliation.service.js';
 import { paymentService } from '../payments/payment.service.js';
 import { gmailObserverService } from '../payments/gmail-observer.service.js';
@@ -173,9 +174,17 @@ export async function adminRoutes(fastify) {
   });
 
   // Printers & Virtual Printer Simulator Controls
-  fastify.get('/api/admin/printers', async () => {
+  fastify.get('/api/admin/printers', async (request) => {
     const printers = await repo.listPrinters({ includeDisabled: true });
-    return { printers };
+    const proto = request.headers['x-forwarded-proto'] || request.protocol || 'http';
+    const host = request.headers['x-forwarded-host'] || request.headers.host;
+    const origin = host ? `${proto}://${host}` : env.appOrigin;
+    return {
+      printers: printers.map((p) => ({
+        ...p,
+        qr: kioskQrService.getOrCreateStationQr(p.station_code, origin)
+      }))
+    };
   });
 
   fastify.post('/api/admin/printers/:printerId/control', async (request) => {

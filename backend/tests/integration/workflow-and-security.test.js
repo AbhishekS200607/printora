@@ -478,5 +478,23 @@ test('Kiosk token board returns order codes only and rotates QR after scan claim
   const k2 = await app.inject({ method: 'GET', url: '/api/kiosk/LIB-01' });
   assert.equal(k2.json().qr.kioskToken, claim.json().nextQr.kioskToken);
 
+  // Admin printers API returns separate backend-generated QR per station
+  const adminLogin = await app.inject({
+    method: 'POST',
+    url: '/api/auth/login',
+    payload: { email: 'admin@smartprint.local', password: 'Admin@12345' }
+  });
+  const adminCookie = adminLogin.headers['set-cookie'].split(';')[0];
+  const adminPrinters = await app.inject({
+    method: 'GET',
+    url: '/api/admin/printers',
+    headers: { cookie: adminCookie }
+  });
+  assert.equal(adminPrinters.statusCode, 200);
+  const plist = adminPrinters.json().printers;
+  assert.ok(plist.length >= 2);
+  const tokens = new Set(plist.map((p) => p.qr?.kioskToken).filter(Boolean));
+  assert.equal(tokens.size, plist.length);
+
   await app.close();
 });

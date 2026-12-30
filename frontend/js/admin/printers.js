@@ -15,7 +15,8 @@ export async function initAdminPrinters() {
   async function loadPrinters() {
     const { printers } = await apiFetch('/admin/printers');
     listEl.innerHTML = printers.map((p) => {
-      const stationUrl = `${window.location.origin}/?station=${encodeURIComponent(p.station_code)}`;
+      const stationUrl = p.qr?.qrUrl || `${window.location.origin}/?station=${encodeURIComponent(p.station_code)}`;
+      const scanId = p.qr?.kioskToken || '—';
       return `
         <article class="card stack-md">
           <div class="row-between" style="flex-wrap:wrap;">
@@ -26,11 +27,11 @@ export async function initAdminPrinters() {
             <span class="badge ${statusBadgeClass(p.status)}">${escapeHtml(p.status.toUpperCase())}</span>
           </div>
           <div class="row-wrap" style="align-items:center;">
-            <div aria-label="QR for ${escapeHtml(p.station_code)}" style="width:84px;height:84px;padding:4px;background:#FFFFFF;border:1px solid var(--border);border-radius:8px;display:grid;place-items:center;flex-shrink:0;">
-              ${renderQrSvg(stationUrl, { sizePx: 74 })}
+            <div aria-label="QR for ${escapeHtml(p.station_code)}" style="width:92px;height:92px;padding:4px;background:#FFFFFF;border:1px solid var(--border);border-radius:10px;display:grid;place-items:center;flex-shrink:0;">
+              ${renderQrSvg(stationUrl, { sizePx: 82 })}
             </div>
             <div class="stack-sm" style="flex:1;">
-              <div style="font-size:0.8rem;color:var(--text-secondary);">QR Target: <code>${escapeHtml(stationUrl)}</code></div>
+              <div style="font-size:0.8rem;color:var(--text-secondary);">Active Scan ID: <code>${escapeHtml(scanId)}</code> · Target: <code>${escapeHtml(stationUrl)}</code></div>
               <div class="row-wrap">
                 <button class="btn btn-secondary" data-pid="${p.id}" data-act="set_online">Set Online</button>
                 <button class="btn btn-secondary" data-pid="${p.id}" data-act="set_offline">Set Offline</button>
@@ -38,6 +39,7 @@ export async function initAdminPrinters() {
                 <button class="btn btn-secondary" data-pid="${p.id}" data-act="clear_jam">Clear Jam</button>
                 <button class="btn btn-danger" data-pid="${p.id}" data-act="paper_jam">Inject Jam</button>
                 <button class="btn btn-danger" data-pid="${p.id}" data-act="paper_empty">Inject Paper Empty</button>
+                <button class="btn btn-secondary" data-rotate-qr="${escapeHtml(p.station_code)}">Rotate QR</button>
                 <button class="btn btn-primary" data-rotate="${p.id}">Rotate Agent Token</button>
                 <a class="btn btn-secondary" href="/kiosk.html?station=${encodeURIComponent(p.station_code)}" target="_blank" rel="noopener">Kiosk Display ↗</a>
               </div>
@@ -46,6 +48,15 @@ export async function initAdminPrinters() {
         </article>
       `;
     }).join('');
+
+    listEl.querySelectorAll('[data-rotate-qr]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const code = btn.dataset.rotateQr;
+        await apiFetch(`/kiosk/${encodeURIComponent(code)}/rotate-qr`, { method: 'POST', body: {} });
+        notify('SUCCESS', 'QR rotated', `Generated fresh backend QR for ${code}.`);
+        await loadPrinters();
+      });
+    });
 
     listEl.querySelectorAll('[data-rotate]').forEach((btn) => {
       btn.addEventListener('click', async () => {
@@ -68,5 +79,5 @@ export async function initAdminPrinters() {
   }
 
   await loadPrinters();
-  subscribeRealtime({ 'printer.updated': loadPrinters }, loadPrinters);
+  subscribeRealtime({ 'printer.updated': loadPrinters, 'kiosk.qr_rotated': loadPrinters }, loadPrinters);
 }
