@@ -262,3 +262,99 @@ test('Rate limiting returns 429 with Retry-After when exceeded', async () => {
 
   await app.close();
 });
+
+test('Cleanup never deletes PDFs for paid, queued, assigned, printing, or review jobs', async () => {
+  process.env.NODE_ENV = 'test';
+  resetLocalStore();
+  const { runCleanupPass } = await import('../../src/workers/cleanup.worker.js');
+  const { repo } = await import('../../src/repositories/store.repository.js');
+
+  const past = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+  const statuses = ['QUEUED', 'ASSIGNED', 'PRINTING', 'REVIEW_REQUIRED'];
+  const protectedFiles = [];
+
+  for (const status of statuses) {
+    const f = await repo.createPrintFile({
+      storage_path: `test/${status}.pdf`,
+      original_name: `${status}.pdf`,
+      mime_type: 'application/pdf',
+      file_size_bytes: 1234,
+      page_count: 1,
+      sha256: `hash-${status}`,
+      status: 'STORED',
+      delete_after: past
+    });
+    await repo.createPrintJob({
+      order_code: `ORD-${status}`,
+      printer_id: '11111111-1111-4111-8111-111111111111',
+      file_id: f.id,
+      document_name: `${status}.pdf`,
+      total_pages: 1,
+      page_range: 'all',
+      selected_pages_count: 1,
+      copies: 1,
+      color_mode: 'bw',
+      duplex: false,
+      paper_size: 'A4',
+      price_paise: 200,
+      status
+    });
+    protectedFiles.push(f.id);
+  }
+
+  // Paid job still in AWAITING_PAYMENT (payment SUCCEEDED) must also keep its PDF
+  const paidFile = await repo.createPrintFile({
+    storage_path: 'test/paid.pdf',
+    original_name: 'paid.pdf',
+    mime_type: 'application/pdf',
+    file_size_bytes: 1234,
+    page_count: 1,
+    sha256: 'hash-paid',
+    status: 'STORED',
+    delete_after: past
+  });
+  const paidJob = await repo.createPrintJob({
+    order_code: 'ORD-PAID',
+    printer_id: '11111111-1111-4111-8111-111111111111',
+    file_id: paidFile.id,
+    document_name: 'paid.pdf',
+    total_pages: 1,
+    page_range: 'all',
+    selected_pages_count: 1,
+    copies: 1,
+    color_mode: 'bw',
+    duplex: false,
+    paper_size: 'A4',
+    price_paise: 200,
+    status: 'AWAITING_PAYMENT'
+  });
+  await repo.createPayment({
+    job_id: paidJob.id,
+    provider: 'mock',
+    payment_session_id: 'ps_paid_protect',
+    amount_paise: 200,
+    status: 'SUCCEEDED',
+    is_simulated: true,
+    expires_at: past
+  });
+  protectedFiles.push(paidFile.id);
+
+  // Unlinked expired file SHOULD be deleted
+  const orphanFile = await repo.createPrintFile({
+    storage_path: 'test/orphan.pdf',
+    original_name: 'orphan.pdf',
+    mime_type: 'application/pdf',
+    file_size_bytes: 1234,
+    page_count: 1,
+    sha256: 'hash-orphan',
+    status: 'STORED',
+    delete_after: past
+  });
+
+  const res = await runCleanupPass();
+  assert.equal(res.deletedCount, 1);
+  assert.equal((await repo.getPrintFileById(orphanFile.id)).status, 'DELETED');
+  for (const id of protectedFiles) {
+    assert.equal((await repo.getPrintFileById(id)).status, 'STORED');
+  }
+});

@@ -401,19 +401,72 @@ export const repo = {
   },
 
   async listExpiredPrintFiles(nowIso) {
+    const PROTECTED_STATUSES = new Set(['QUEUED', 'ASSIGNED', 'PRINTING', 'REVIEW_REQUIRED']);
+    const TERMINAL_STATUSES = new Set(['COMPLETED', 'CANCELLED', 'FAILED', 'EXPIRED']);
+
     if (!env.localDevMode) {
-      const { data, error } = await getSupabaseAdmin()
+      const { data: files, error } = await getSupabaseAdmin()
         .from('print_files')
         .select('*')
         .eq('status', 'STORED')
         .lt('delete_after', nowIso);
       if (error) throw error;
-      return data;
+      if (!files || files.length === 0) return [];
+
+      const fileIds = files.map((f) => f.id);
+      const { data: jobs, error: jobsErr } = await getSupabaseAdmin()
+        .from('print_jobs')
+        .select('id, file_id, status')
+        .in('file_id', fileIds);
+      if (jobsErr) throw jobsErr;
+
+      const protectedFileIds = new Set();
+      const nonTerminalJobIds = [];
+      const jobToFile = new Map();
+      for (const j of jobs || []) {
+        if (PROTECTED_STATUSES.has(j.status)) {
+          protectedFileIds.add(j.file_id);
+        } else if (!TERMINAL_STATUSES.has(j.status)) {
+          nonTerminalJobIds.push(j.id);
+          jobToFile.set(j.id, j.file_id);
+        }
+      }
+
+      if (nonTerminalJobIds.length > 0) {
+        const { data: paid, error: payErr } = await getSupabaseAdmin()
+          .from('payments')
+          .select('job_id')
+          .in('job_id', nonTerminalJobIds)
+          .eq('status', 'SUCCEEDED');
+        if (payErr) throw payErr;
+        for (const p of paid || []) {
+          const fid = jobToFile.get(p.job_id);
+          if (fid) protectedFileIds.add(fid);
+        }
+      }
+
+      return files.filter((f) => !protectedFileIds.has(f.id));
     }
+
     const nowMs = new Date(nowIso).getTime();
-    return Array.from(localStore.print_files.values()).filter(
-      (f) => f.status === 'STORED' && new Date(f.delete_after).getTime() < nowMs
+    const jobsByFile = new Map();
+    for (const j of localStore.print_jobs.values()) {
+      if (!jobsByFile.has(j.file_id)) jobsByFile.set(j.file_id, []);
+      jobsByFile.get(j.file_id).push(j);
+    }
+    const succeededJobIds = new Set(
+      Array.from(localStore.payments.values())
+        .filter((p) => p.status === 'SUCCEEDED')
+        .map((p) => p.job_id)
     );
+
+    return Array.from(localStore.print_files.values()).filter((f) => {
+      if (f.status !== 'STORED' || new Date(f.delete_after).getTime() >= nowMs) return false;
+      const linkedJobs = jobsByFile.get(f.id) || [];
+      return !linkedJobs.some(
+        (j) => PROTECTED_STATUSES.has(j.status) || (succeededJobIds.has(j.id) && !TERMINAL_STATUSES.has(j.status))
+      );
+    });
   },
 
   // ---------- Print Jobs ----------
