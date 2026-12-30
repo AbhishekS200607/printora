@@ -11,7 +11,7 @@
   <main class="mobile-shell page-enter stack-lg">
     <header class="app-header">
       <div class="app-header-left">
-        <button type="button" class="back-btn" onclick="history.back()" aria-label="Back">
+        <button type="button" class="back-btn" id="demo-back-btn" aria-label="Back">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
         </button>
         <h1 style="font-size:1.2rem;font-weight:700;">Demo Payment</h1>
@@ -61,7 +61,9 @@
     async function load() {
       const { checkout } = await apiFetch(`/payments/checkout/${encodeURIComponent(sessionId)}`);
       document.getElementById('demo-amount').textContent = formatPaise(checkout.amountPaise);
-      document.getElementById('demo-order-meta').textContent = `${checkout.orderCode} · ${checkout.documentName}`;
+      document.getElementById('demo-order-meta').textContent = checkout.documentName
+        ? `${checkout.orderCode} · ${checkout.documentName}`
+        : checkout.orderCode;
       const badge = document.getElementById('demo-status-badge');
       badge.textContent = checkout.status;
       badge.className = `badge ${statusBadgeClass(checkout.status)}`;
@@ -97,6 +99,8 @@
         }
       });
     });
+
+    document.getElementById('demo-back-btn')?.addEventListener('click', () => history.back());
 
     load();
   </script>
