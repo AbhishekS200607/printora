@@ -75,9 +75,16 @@
 
       <article class="card stack-sm">
         <div class="row-between">
-          <h2 style="font-size:1.05rem;font-weight:800;">Who Paid</h2>
+          <div class="row-wrap" style="gap:8px;align-items:center;">
+            <h2 style="font-size:1.05rem;font-weight:800;">Who Paid</h2>
+            <span id="share-live-pill" class="status-pill online" style="font-size:0.72rem;padding:2px 8px;">
+              <span class="status-pill-dot"></span>
+              <span>LIVE</span>
+            </span>
+          </div>
           <button id="share-refresh-btn" type="button" class="btn btn-ghost" style="min-height:34px;padding:0 10px;font-size:0.82rem;">Refresh</button>
         </div>
+        <div id="share-orders-summary" style="font-size:0.8rem;font-weight:700;color:var(--text-secondary);display:none;"></div>
         <p style="font-size:0.82rem;color:var(--text-secondary);">Only you (the link creator) receive each paid order's 4-digit Collection PIN below. Enter the PIN at the printer to release &amp; print.</p>
         <div id="share-orders-list" class="stack-sm" style="font-size:0.86rem;color:var(--text-secondary);">Loading…</div>
       </article>
@@ -92,6 +99,7 @@
     import { formatIndianDateTime, statusBadgeClass } from '/js/config.js';
     import { notify } from '/js/notifications.js';
     import { renderQrSvg } from '/js/components/qr.js';
+    import { subscribeRealtime } from '/js/realtime.js';
     import { mountThemeToggleButton } from '/js/theme.js';
     import { mountBottomNav } from '/js/components/bottom-nav.js';
 
@@ -154,13 +162,37 @@
           }
 
           const orders = data.orders || [];
+          const summaryEl = document.getElementById('share-orders-summary');
+          if (summaryEl) {
+            if (orders.length) {
+              const heldCount = orders.filter((o) => o.status === 'HELD').length;
+              const printingCount = orders.filter((o) => ['QUEUED', 'ASSIGNED', 'PRINTING'].includes(o.status)).length;
+              const doneCount = orders.filter((o) => o.status === 'COMPLETED').length;
+              summaryEl.style.display = 'block';
+              summaryEl.textContent = `${orders.length} Paid · ${heldCount} Held (PIN) · ${printingCount} Printing/Queued · ${doneCount} Printed`;
+            } else {
+              summaryEl.style.display = 'none';
+            }
+          }
           const firstHeld = orders.find((o) => o.status === 'HELD' && o.stationCode);
           const releaseBtnEl = document.getElementById('share-release-btn');
           if (releaseBtnEl) {
             releaseBtnEl.href = firstHeld ? `/release.html?station=${encodeURIComponent(firstHeld.stationCode)}` : '/release.html';
           }
+          const statusLabels = {
+            HELD: 'Paid · Held (PIN)',
+            QUEUED: 'In Queue',
+            ASSIGNED: 'Sending…',
+            PRINTING: 'Printing…',
+            COMPLETED: 'Printed ✓',
+            REVIEW_REQUIRED: 'Review Needed'
+          };
           ordersEl.innerHTML = orders.length
-            ? orders.map((o) => `
+            ? orders.map((o) => {
+                const totalP = (o.selectedPagesCount || 0) * (o.copies || 1);
+                const prog = o.status === 'PRINTING' && totalP > 0 ? ` (${o.pagesPrinted || 0}/${totalP}p)` : '';
+                const label = `${statusLabels[o.status] || o.status}${prog}`;
+                return `
                 <div class="row-between" style="padding:10px 0;border-bottom:1px solid var(--border);gap:10px;">
                   <div>
                     <strong style="color:var(--text);">${escapeHtml(o.displayName || 'Guest')}</strong>
@@ -168,11 +200,12 @@
                   </div>
                   <div style="text-align:right;">
                     ${o.releasePin ? `<a href="/release.html${o.stationCode ? `?station=${encodeURIComponent(o.stationCode)}` : ''}" class="demo-pill" style="font-size:0.78rem;padding:2px 8px;margin-right:4px;text-decoration:none;">PIN: <strong>${escapeHtml(o.releasePin)}</strong></a>` : ''}
-                    <span class="badge ${statusBadgeClass(o.status)}">${escapeHtml(o.status)}</span>
+                    <span class="badge ${statusBadgeClass(o.status)}">${escapeHtml(label)}</span>
                     <div style="font-size:0.74rem;margin-top:3px;">${escapeHtml(formatIndianDateTime(o.paidAt || o.createdAt))}</div>
                   </div>
                 </div>
-              `).join('')
+              `;
+              }).join('')
             : '<div>No paid classmate orders yet.</div>';
         } catch (err) {
           ordersEl.textContent = err.message || 'Could not load shared file.';
@@ -218,6 +251,9 @@
 
       document.getElementById('share-refresh-btn').addEventListener('click', loadShareState);
       await loadShareState();
+      subscribeRealtime(['job.updated', 'payment.updated', 'queue.updated'], () => {
+        if (!document.hidden) loadShareState();
+      });
       setInterval(() => {
         if (!document.hidden) loadShareState();
       }, 4000);
