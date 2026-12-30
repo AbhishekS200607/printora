@@ -3,6 +3,8 @@ import { escapeHtml } from './auth.js';
 import { renderQrSvg } from './components/qr.js';
 import { subscribeRealtime } from './realtime.js';
 
+const AUTO_ROTATE_SECONDS = 60;
+
 export async function initKioskBoard() {
   const params = new URLSearchParams(window.location.search);
   let stationCode = (params.get('station') || localStorage.getItem('sp_kiosk_station') || 'LIB-01').toUpperCase();
@@ -20,13 +22,35 @@ export async function initKioskBoard() {
   const readyListEl = document.getElementById('kiosk-ready-list');
   const qrBoxEl = document.getElementById('kiosk-qr-box');
   const scanIdEl = document.getElementById('kiosk-scan-id');
-  const rotateBtn = document.getElementById('kiosk-rotate-btn');
+  const countdownEl = document.getElementById('kiosk-qr-countdown');
+
+  let currentToken = '';
+  let secondsLeft = AUTO_ROTATE_SECONDS;
+  let rotating = false;
 
   function renderQr(qr) {
     if (!qr?.qrUrl) return;
     qrBoxEl.innerHTML = renderQrSvg(qr.qrUrl, { sizePx: 230 });
     const shortId = String(qr.kioskToken || '').slice(0, 12);
     scanIdEl.textContent = `Scan ID: ${shortId}`;
+    if (qr.kioskToken && qr.kioskToken !== currentToken) {
+      currentToken = qr.kioskToken;
+      secondsLeft = AUTO_ROTATE_SECONDS;
+      countdownEl.textContent = `Next auto-refresh in ${secondsLeft}s`;
+    }
+  }
+
+  async function autoRotateQr() {
+    if (rotating) return;
+    rotating = true;
+    try {
+      const { qr } = await apiFetch(`/kiosk/${encodeURIComponent(stationCode)}/rotate-qr`, { method: 'POST', body: {} });
+      renderQr(qr);
+    } catch {
+      secondsLeft = AUTO_ROTATE_SECONDS;
+    } finally {
+      rotating = false;
+    }
   }
 
   async function loadStations() {
@@ -69,14 +93,14 @@ export async function initKioskBoard() {
       queueCountEl.textContent = `${printer.queueLength || 0} waiting`;
       upNextEl.innerHTML = upNext.length
         ? upNext.map((j) => `<span class="kiosk-token-pill">${escapeHtml(j.order_code)}</span>`).join('')
-        : '<span style="color:var(--text-secondary);font-size:0.92rem;">Queue is empty</span>';
+        : '<div class="kiosk-empty">Queue is empty</div>';
 
       readyListEl.innerHTML = readyForPickup.length
         ? readyForPickup.map((j) => `<span class="kiosk-pickup-pill">${escapeHtml(j.order_code)}</span>`).join('')
-        : '<span style="color:var(--text-secondary);font-size:0.92rem;">No recent pickups</span>';
+        : '<div class="kiosk-empty">No recent pickups</div>';
 
       renderQr(qr);
-    } catch (err) {
+    } catch {
       metaEl.textContent = `Station ${stationCode}`;
       statusPillEl.className = 'badge badge-error';
       statusPillEl.textContent = 'OFFLINE';
@@ -85,20 +109,11 @@ export async function initKioskBoard() {
 
   selectEl.addEventListener('change', () => {
     stationCode = selectEl.value;
+    currentToken = '';
     const url = new URL(window.location.href);
     url.searchParams.set('station', stationCode);
     window.history.replaceState({}, '', url);
     loadBoard();
-  });
-
-  rotateBtn.addEventListener('click', async () => {
-    rotateBtn.disabled = true;
-    try {
-      const { qr } = await apiFetch(`/kiosk/${encodeURIComponent(stationCode)}/rotate-qr`, { method: 'POST', body: {} });
-      renderQr(qr);
-    } finally {
-      rotateBtn.disabled = false;
-    }
   });
 
   fsBtn.addEventListener('click', () => {
@@ -126,6 +141,16 @@ export async function initKioskBoard() {
     },
     loadBoard
   );
+
+  // Automatic 60s QR rotation + 12s board refresh fallback
+  setInterval(() => {
+    secondsLeft -= 1;
+    if (secondsLeft <= 0) {
+      autoRotateQr();
+    } else {
+      countdownEl.textContent = `Next auto-refresh in ${secondsLeft}s`;
+    }
+  }, 1000);
 
   setInterval(loadBoard, 12000);
 }
