@@ -127,16 +127,17 @@ export async function buildApp({ logger = false } = {}) {
     etag: true,
     lastModified: true,
     setHeaders(res, filePath) {
+      const setHdr = (k, v) => (typeof res.header === 'function' ? res.header(k, v) : res.setHeader(k, v));
       const normalized = filePath.replace(/\\/g, '/');
       const isVersioned = /\.[a-f0-9]{8,}\.(css|js|svg|png|webp|woff2?)$/i.test(normalized);
       if (isVersioned) {
-        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        setHdr('Cache-Control', 'public, max-age=31536000, immutable');
       } else if (/\.html$/i.test(normalized)) {
-        res.setHeader('Cache-Control', 'no-cache');
+        setHdr('Cache-Control', 'no-cache');
       } else if (/\/(css|js|assets)\//i.test(normalized)) {
-        res.setHeader('Cache-Control', 'public, max-age=3600, stale-while-revalidate=86400');
+        setHdr('Cache-Control', 'public, max-age=3600, stale-while-revalidate=86400');
       } else {
-        res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
+        setHdr('Cache-Control', 'public, max-age=0, must-revalidate');
       }
     }
   });
