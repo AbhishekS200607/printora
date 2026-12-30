@@ -97,13 +97,15 @@ class CupsPrinterAdapter:
         }
 
     def build_lp_command(self, pdf_path: str, job: dict) -> list:
+        color_mode = job.get("color_mode")
+        use_rgb = color_mode == "color" or (color_mode == "auto" and int(job.get("color_pages_count") or 0) > 0)
         cmd = [
             "lp",
             "-d", self.printer_name,
             "-n", str(job["copies"]),
             "-o", f"media={job['paper_size']}",
             "-o", "sides=two-sided-long-edge" if job.get("duplex") else "sides=one-sided",
-            "-o", f"ColorModel={'RGB' if job.get('color_mode') == 'color' else 'Gray'}",
+            "-o", f"ColorModel={'RGB' if use_rgb else 'Gray'}",
         ]
         if job.get("pages_per_sheet") in (2, 4, "2", "4"):
             cmd.extend(["-o", f"number-up={int(job['pages_per_sheet'])}"])

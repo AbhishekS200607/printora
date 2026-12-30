@@ -65,6 +65,23 @@ class TestCupsPrinterAdapter(unittest.TestCase):
         self.assertIn("brightness=115", cmd)
         self.assertIn("page-label=Abhishek 21CS045", cmd)
 
+    def test_build_lp_command_auto_color_uses_rgb_when_color_pages_present(self):
+        cmd_rgb = self.adapter.build_lp_command("/tmp/doc.pdf", {
+            **self.job,
+            "color_mode": "auto",
+            "color_pages_count": 2,
+            "bw_pages_count": 1,
+        })
+        self.assertIn("ColorModel=RGB", cmd_rgb)
+
+        cmd_gray = self.adapter.build_lp_command("/tmp/doc.pdf", {
+            **self.job,
+            "color_mode": "auto",
+            "color_pages_count": 0,
+            "bw_pages_count": 3,
+        })
+        self.assertIn("ColorModel=Gray", cmd_gray)
+
     @patch("cups_adapter.subprocess.run")
     def test_print_pdf_waits_for_ipp_completed_state(self, mock_run):
         mock_run.side_effect = [

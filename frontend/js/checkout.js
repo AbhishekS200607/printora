@@ -103,7 +103,7 @@ export async function initCheckoutPage() {
       </div>
       <div class="grouped-row">
         <span style="color:var(--text-secondary);">Print</span>
-        <strong>${currentJob.color_mode === 'color' ? 'Colour' : 'B&W'} · ${currentJob.duplex ? 'Double-sided' : 'Single-sided'}</strong>
+        <strong>${currentJob.color_mode === 'auto' ? `Smart Split (${currentJob.color_pages_count || 0}C / ${currentJob.bw_pages_count || 0}B&W)` : (currentJob.color_mode === 'color' ? 'Colour' : 'B&W')} · ${currentJob.duplex ? 'Double-sided' : 'Single-sided'}</strong>
       </div>
       <div class="grouped-row" style="font-size:1.15rem;">
         <strong>Total</strong>
