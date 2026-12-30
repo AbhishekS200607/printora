@@ -225,7 +225,12 @@ export async function initStatusPage() {
     const isPushPending = ['HELD', 'QUEUED', 'ASSIGNED', 'PRINTING'].includes(job.status);
     const pushSupported = 'Notification' in window && Notification.permission !== 'denied';
     const pushEnabled = localStorage.getItem(`sp_push_job:${job.id}`) === '1' && Notification.permission === 'granted';
+    const isLinkCreator = Boolean(
+      job.shared_from_file_id &&
+      (job.release_pin || localStorage.getItem('sp_last_shared_file_id') === job.shared_from_file_id)
+    );
     actionsEl.innerHTML = `
+      ${isLinkCreator ? `<a href="/share.html?fileId=${encodeURIComponent(job.shared_from_file_id)}" class="btn btn-secondary btn-block">Back to Class Share Hub (Who Paid &amp; PINs)</a>` : ''}
       <a href="/index.html" class="btn btn-primary btn-block">Done</a>
       <div class="row-wrap" style="justify-content:center;">
         ${isPushPending && pushSupported ? `<button type="button" id="notify-pickup-btn" class="btn btn-secondary">${pushEnabled ? 'Alerts On ✓' : 'Notify me when ready'}</button>` : ''}

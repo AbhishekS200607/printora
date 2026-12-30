@@ -28,7 +28,10 @@
     <section id="share-missing-file" class="card stack-md" style="display:none;text-align:center;">
       <h2 style="font-size:1.15rem;font-weight:800;">Pick a PDF to share</h2>
       <p style="font-size:0.9rem;color:var(--text-secondary);">Upload a PDF or image first to set link validity and generate a shareable class link.</p>
-      <a href="/upload.html?mode=share" class="btn btn-primary">Upload a PDF to Share</a>
+      <div class="row-wrap" style="justify-content:center;gap:8px;">
+        <a id="share-resume-btn" href="/share.html" class="btn btn-primary" style="display:none;">Open Active Class Share</a>
+        <a id="share-upload-new-btn" href="/upload.html?mode=share" class="btn btn-primary">Upload a PDF to Share</a>
+      </div>
     </section>
 
     <section id="share-hub-main" class="stack-md" style="display:none;">
@@ -101,7 +104,16 @@
 
     if (!fileId) {
       document.getElementById('share-missing-file').style.display = 'flex';
+      const lastSharedId = localStorage.getItem('sp_last_shared_file_id');
+      const resumeBtn = document.getElementById('share-resume-btn');
+      const uploadNewBtn = document.getElementById('share-upload-new-btn');
+      if (lastSharedId && resumeBtn) {
+        resumeBtn.href = `/share.html?fileId=${encodeURIComponent(lastSharedId)}`;
+        resumeBtn.style.display = 'inline-flex';
+        if (uploadNewBtn) uploadNewBtn.className = 'btn btn-secondary';
+      }
     } else {
+      localStorage.setItem('sp_last_shared_file_id', fileId);
       document.getElementById('share-hub-main').style.display = 'flex';
       const ttlSelect = document.getElementById('share-ttl-select');
       const createBtn = document.getElementById('share-create-btn');
