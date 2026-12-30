@@ -33,6 +33,14 @@ export async function initHomePage() {
   const params = new URLSearchParams(window.location.search);
   const requestedCode = params.get('station') || localStorage.getItem('sp_station_code') || 'LIB-01';
   const scannedKioskToken = params.get('kiosk_token');
+  const shareMode = params.get('mode') === 'share';
+
+  if (shareMode) {
+    const shareBanner = document.getElementById('share-mode-banner');
+    if (shareBanner) shareBanner.style.display = 'flex';
+    const mergeBtnEl = document.getElementById('merge-upload-btn');
+    if (mergeBtnEl) mergeBtnEl.textContent = 'Merge & Share';
+  }
 
   const sessionPromise = ensureGuestOrUserSession().then((s) => {
     renderFooterNav(s);
@@ -249,6 +257,10 @@ export async function initHomePage() {
         await saveLocalPdf(uploaded.fileId, pdfFile);
       }
       sessionStorage.setItem('sp_last_file', JSON.stringify(uploaded));
+      if (shareMode) {
+        window.location.href = `/share.html?fileId=${encodeURIComponent(uploaded.fileId)}`;
+        return;
+      }
       window.location.href = `/print.html?station=${encodeURIComponent(selectedPrinter.station_code)}&fileId=${encodeURIComponent(uploaded.fileId)}`;
     } catch (err) {
       uploadProgressWrap.style.display = 'none';
