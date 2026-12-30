@@ -39,6 +39,23 @@ export async function initHomeDashboard() {
 
   mountBottomNav(navEl, 'home');
 
+  // Claim rotating kiosk QR token if user scanned a dynamic kiosk QR
+  const homeParams = new URLSearchParams(window.location.search);
+  const scannedStation = homeParams.get('station');
+  const scannedKioskToken = homeParams.get('kiosk_token');
+  if (scannedStation && scannedKioskToken) {
+    const claimKey = `sp_kiosk_claimed:${scannedKioskToken}`;
+    if (!sessionStorage.getItem(claimKey)) {
+      sessionStorage.setItem(claimKey, '1');
+      ensureGuestOrUserSession()
+        .then(() => apiFetch('/kiosk/claim-qr', {
+          method: 'POST',
+          body: { stationCode: scannedStation, kioskToken: scannedKioskToken }
+        }))
+        .catch(() => {});
+    }
+  }
+
   function renderSelectedPrinter() {
     if (!selectedPrinter) return;
     localStorage.setItem('sp_station_code', selectedPrinter.station_code);

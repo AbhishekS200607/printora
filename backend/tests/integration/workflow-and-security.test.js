@@ -447,3 +447,36 @@ test('Expiry worker expires overdue unpaid jobs beyond the newest 200 rows', asy
   assert.equal(res.expiredJobs, 1);
   assert.equal((await repo.getPrintJobById(oldOverdue.id)).status, 'EXPIRED');
 });
+
+test('Kiosk token board returns order codes only and rotates QR after scan claim', async () => {
+  process.env.NODE_ENV = 'test';
+  resetLocalStore();
+  const app = await buildApp();
+
+  const guestRes = await app.inject({ method: 'POST', url: '/api/auth/guest', payload: {} });
+  const cookie = guestRes.headers['set-cookie'].split(';')[0];
+
+  const k1 = await app.inject({ method: 'GET', url: '/api/kiosk/LIB-01' });
+  assert.equal(k1.statusCode, 200);
+  const body1 = k1.json();
+  assert.equal(body1.printer.station_code, 'LIB-01');
+  assert.ok(body1.qr.kioskToken.startsWith('kt_'));
+  assert.ok(body1.qr.qrUrl.includes(`station=LIB-01&kiosk_token=${body1.qr.kioskToken}`));
+
+  // Claim scanned QR -> rotates QR for the next user
+  const claim = await app.inject({
+    method: 'POST',
+    url: '/api/kiosk/claim-qr',
+    headers: { cookie },
+    payload: { stationCode: 'LIB-01', kioskToken: body1.qr.kioskToken }
+  });
+  assert.equal(claim.statusCode, 200);
+  assert.equal(claim.json().claimed, true);
+  assert.equal(claim.json().rotated, true);
+  assert.notEqual(claim.json().nextQr.kioskToken, body1.qr.kioskToken);
+
+  const k2 = await app.inject({ method: 'GET', url: '/api/kiosk/LIB-01' });
+  assert.equal(k2.json().qr.kioskToken, claim.json().nextQr.kioskToken);
+
+  await app.close();
+});

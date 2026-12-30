@@ -4,6 +4,7 @@ import { sha256, safeEqual, randomToken } from '../utils/crypto.js';
 import { queueService } from '../printing/queue.service.js';
 import { storageService } from '../services/storage.service.js';
 import { realtimeHub } from '../services/realtime.service.js';
+import { kioskQrService } from '../services/kiosk-qr.service.js';
 
 async function authenticatePrinterAgent(request) {
   const stationCode = request.headers['x-printer-station'];
@@ -160,6 +161,7 @@ export async function printersRoutes(fastify) {
         await repo.updatePrintFile(file.id, { status: 'DELETED', deleted_at: new Date().toISOString() });
       }
       await queueService.recalculateQueuePositions(printer.id);
+      kioskQrService.rotateStationQr(printer.station_code, 'job_completed');
       return { job: updated };
     }
 

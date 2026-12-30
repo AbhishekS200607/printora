@@ -18,6 +18,7 @@ import { jobsRoutes } from './routes/jobs.routes.js';
 import { paymentsRoutes } from './routes/payments.routes.js';
 import { adminRoutes } from './routes/admin.routes.js';
 import { realtimeRoutes } from './routes/realtime.routes.js';
+import { kioskRoutes } from './routes/kiosk.routes.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -105,6 +106,7 @@ export async function buildApp({ logger = false } = {}) {
   await app.register(paymentsRoutes);
   await app.register(adminRoutes);
   await app.register(realtimeRoutes);
+  await app.register(kioskRoutes);
 
   // Same-origin frontend static serving & CSS bundle
   const frontendDir = path.resolve(__dirname, '../../frontend');

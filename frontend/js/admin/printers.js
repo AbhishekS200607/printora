@@ -39,6 +39,7 @@ export async function initAdminPrinters() {
                 <button class="btn btn-danger" data-pid="${p.id}" data-act="paper_jam">Inject Jam</button>
                 <button class="btn btn-danger" data-pid="${p.id}" data-act="paper_empty">Inject Paper Empty</button>
                 <button class="btn btn-primary" data-rotate="${p.id}">Rotate Agent Token</button>
+                <a class="btn btn-secondary" href="/kiosk.html?station=${encodeURIComponent(p.station_code)}" target="_blank" rel="noopener">Kiosk Display ↗</a>
               </div>
             </div>
           </div>

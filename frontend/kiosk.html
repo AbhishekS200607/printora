@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Kiosk Token Board — printora.</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/icons/favicon.svg" />
+  <link rel="stylesheet" href="/css/app.bundle.css" />
+  <style>
+    body.kiosk-body {
+      min-height: 100vh;
+      margin: 0;
+      background:
+        radial-gradient(circle at 85% 10%, rgba(242, 107, 15, 0.12), transparent 42%),
+        var(--bg, #FAF7F5);
+      padding: 20px clamp(16px, 3vw, 36px);
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+    .kiosk-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+      background: var(--surface, #FFFFFF);
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      padding: 14px 20px;
+      box-shadow: var(--shadow-sm);
+    }
+    .kiosk-brand {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    .kiosk-controls {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .kiosk-grid {
+      flex: 1;
+      display: grid;
+      grid-template-columns: minmax(0, 1.45fr) minmax(300px, 0.95fr);
+      gap: 20px;
+      align-items: stretch;
+    }
+    .kiosk-left {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .kiosk-now-card {
+      background: #141414;
+      color: #FFFFFF;
+      border-radius: 24px;
+      padding: 26px 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      box-shadow: 0 18px 40px rgba(20, 20, 20, 0.14);
+    }
+    .kiosk-eyebrow {
+      font-size: 0.78rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #FF9A4D;
+    }
+    .kiosk-token-hero {
+      font-size: clamp(2.4rem, 5vw, 4.2rem);
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      line-height: 1.05;
+      font-variant-numeric: tabular-nums;
+    }
+    .kiosk-sub-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 18px;
+      flex: 1;
+    }
+    .kiosk-panel {
+      background: var(--surface, #FFFFFF);
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      box-shadow: var(--shadow-sm);
+    }
+    .kiosk-token-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .kiosk-token-pill {
+      padding: 10px 16px;
+      border-radius: 14px;
+      background: var(--surface-muted, #F4F0ED);
+      font-weight: 800;
+      font-size: 1.15rem;
+      font-variant-numeric: tabular-nums;
+      color: var(--text);
+    }
+    .kiosk-pickup-pill {
+      padding: 10px 16px;
+      border-radius: 14px;
+      background: rgba(22, 163, 74, 0.12);
+      border: 1px solid rgba(22, 163, 74, 0.25);
+      font-weight: 800;
+      font-size: 1.15rem;
+      font-variant-numeric: tabular-nums;
+      color: #15803D;
+    }
+    .kiosk-qr-card {
+      background: var(--surface, #FFFFFF);
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      padding: 28px 24px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      gap: 16px;
+      box-shadow: var(--shadow-sm);
+    }
+    .kiosk-qr-box {
+      padding: 16px;
+      border-radius: 22px;
+      background: #FFFFFF;
+      border: 2px solid #FFE3D1;
+      box-shadow: 0 12px 28px rgba(242, 107, 15, 0.12);
+      display: grid;
+      place-items: center;
+    }
+    .kiosk-scan-id {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 9999px;
+      background: #FFF0E6;
+      color: #9F4200;
+      font-size: 0.82rem;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+    @media (max-width: 960px) {
+      .kiosk-grid, .kiosk-sub-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body class="kiosk-body">
+  <header class="kiosk-header">
+    <div class="kiosk-brand">
+      <span class="brand-wordmark" style="font-size:1.45rem;">printora<span class="brand-wordmark-dot">.</span></span>
+      <span id="kiosk-station-meta" style="color:var(--text-secondary);font-weight:600;font-size:0.95rem;">Loading station...</span>
+    </div>
+    <div class="kiosk-controls">
+      <span id="kiosk-status-pill" class="badge">Connecting…</span>
+      <select id="kiosk-station-select" class="select" aria-label="Select Kiosk Station" style="min-height:40px;width:auto;"></select>
+      <button id="kiosk-fullscreen-btn" type="button" class="btn btn-secondary" style="min-height:40px;padding:0 14px;">Fullscreen</button>
+    </div>
+  </header>
+
+  <main class="kiosk-grid">
+    <section class="kiosk-left">
+      <article class="kiosk-now-card">
+        <span class="kiosk-eyebrow">Now Printing</span>
+        <div id="kiosk-now-code" class="kiosk-token-hero">—</div>
+        <div id="kiosk-now-sub" style="color:rgba(255,255,255,0.75);font-size:1rem;">Waiting for next print job…</div>
+        <div id="kiosk-now-progress-wrap" class="progress-track" style="display:none;background:rgba(255,255,255,0.16);height:10px;">
+          <div id="kiosk-now-progress-bar" class="progress-bar" style="width:0%;background:#F26B0F;"></div>
+        </div>
+      </article>
+
+      <div class="kiosk-sub-grid">
+        <article class="kiosk-panel">
+          <div class="row-between">
+            <strong style="font-size:1.05rem;">Up Next in Queue</strong>
+            <span id="kiosk-queue-count" style="font-size:0.85rem;color:var(--text-secondary);font-weight:600;">0 waiting</span>
+          </div>
+          <div id="kiosk-up-next" class="kiosk-token-list">
+            <span style="color:var(--text-secondary);font-size:0.92rem;">Queue is empty</span>
+          </div>
+        </article>
+
+        <article class="kiosk-panel">
+          <div class="row-between">
+            <strong style="font-size:1.05rem;">Ready for Pickup</strong>
+            <span style="font-size:0.85rem;color:#15803D;font-weight:600;">Collect from tray</span>
+          </div>
+          <div id="kiosk-ready-list" class="kiosk-token-list">
+            <span style="color:var(--text-secondary);font-size:0.92rem;">No recent pickups</span>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <aside class="kiosk-qr-card">
+      <div>
+        <span class="demo-pill" style="margin-bottom:8px;display:inline-flex;">Dynamic Session QR</span>
+        <h2 style="font-size:1.5rem;font-weight:800;margin:4px 0;">Scan to Print</h2>
+        <p style="font-size:0.92rem;color:var(--text-secondary);max-width:290px;margin:0 auto;">
+          Each person gets a fresh QR. Automatically rotates after every scan or completed print.
+        </p>
+      </div>
+      <div id="kiosk-qr-box" class="kiosk-qr-box" aria-label="Dynamic station QR code"></div>
+      <div id="kiosk-scan-id" class="kiosk-scan-id">Scan ID: —</div>
+      <button id="kiosk-rotate-btn" type="button" class="btn btn-secondary" style="min-height:42px;">Generate New QR</button>
+    </aside>
+  </main>
+
+  <script type="module">
+    import { initKioskBoard } from '/js/kiosk.js';
+    initKioskBoard();
+  </script>
+</body>
+</html>

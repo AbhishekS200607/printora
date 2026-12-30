@@ -31,9 +31,20 @@ export async function initHomePage() {
 
   const params = new URLSearchParams(window.location.search);
   const requestedCode = params.get('station') || localStorage.getItem('sp_station_code') || 'LIB-01';
+  const scannedKioskToken = params.get('kiosk_token');
 
   const sessionPromise = ensureGuestOrUserSession().then((s) => {
     renderFooterNav(s);
+    if (params.get('station') && scannedKioskToken) {
+      const claimKey = `sp_kiosk_claimed:${scannedKioskToken}`;
+      if (!sessionStorage.getItem(claimKey)) {
+        sessionStorage.setItem(claimKey, '1');
+        apiFetch('/kiosk/claim-qr', {
+          method: 'POST',
+          body: { stationCode: requestedCode, kioskToken: scannedKioskToken }
+        }).catch(() => {});
+      }
+    }
     return s;
   });
 

@@ -2,6 +2,7 @@ import { repo } from '../repositories/store.repository.js';
 import { queueService } from './queue.service.js';
 import { storageService } from '../services/storage.service.js';
 import { realtimeHub } from '../services/realtime.service.js';
+import { kioskQrService } from '../services/kiosk-qr.service.js';
 import { randomToken } from '../utils/crypto.js';
 
 /**
@@ -112,6 +113,8 @@ class VirtualPrinterSimulator {
         message: `Your document "${job.document_name}" (${job.order_code}) is ready for pickup at ${printer.name}.`,
         dedup_key: `print_done_${job.id}`
       });
+
+      kioskQrService.rotateStationQr(printer.station_code, 'job_completed');
 
       await queueService.recalculateQueuePositions(printer.id);
       realtimeHub.broadcast('printer.updated', await repo.getPrinterByIdOrCode(printer.id), { public: true });
