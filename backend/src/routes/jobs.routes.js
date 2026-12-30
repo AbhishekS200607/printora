@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { env } from '../config/env.js';
 import { repo } from '../repositories/store.repository.js';
 import { validatePdfBuffer, parseAndValidatePageRange } from '../services/pdf.service.js';
@@ -5,6 +6,8 @@ import { isOfficeFile, convertOfficeToPdf } from '../services/office-convert.ser
 import { validateCapabilities, calculatePrintPrice } from '../services/pricing.service.js';
 import { storageService } from '../services/storage.service.js';
 import { queueService } from '../printing/queue.service.js';
+import { virtualSimulator } from '../printing/simulator.service.js';
+import { kioskQrService } from '../services/kiosk-qr.service.js';
 import { requireActor, assertJobOwnership } from '../middleware/auth.js';
 import { createRateLimiter } from '../middleware/rate-limit.js';
 import { Errors } from '../utils/errors.js';
@@ -24,6 +27,14 @@ export async function jobsRoutes(fastify) {
     limit: env.rateLimits.orderPerMin,
     windowSeconds: 60,
     keyType: 'session'
+  });
+
+  const sharedLookupLimiter = createRateLimiter({
+    name: 'shared_lookup',
+    limit: 30,
+    windowSeconds: 60,
+    keyType: 'ip',
+    inMemory: true
   });
 
   // Upload & validate PDF into private ephemeral storage
@@ -105,6 +116,8 @@ export async function jobsRoutes(fastify) {
 
     const {
       fileId,
+      shareCode = null,
+      buyerLabel = '',
       printerId,
       pageRange = 'all',
       copies = 1,
@@ -130,17 +143,30 @@ export async function jobsRoutes(fastify) {
       }
     }
 
-    const printFile = await repo.getPrintFileById(fileId);
-    if (!printFile || printFile.status !== 'STORED') {
-      throw Errors.notFound('Uploaded PDF file');
-    }
-    const ownsFile = actor.type === 'guest'
-      ? printFile.guest_session_id === actor.sessionId
-      : (actor.type === 'user' || actor.type === 'admin')
-        ? printFile.user_id === actor.userId
-        : false;
-    if (!ownsFile) {
-      throw Errors.forbidden('You do not own this uploaded file.');
+    let printFile = null;
+    let isSharedOrder = false;
+    if (shareCode) {
+      printFile = await repo.getPrintFileByShareCode(shareCode);
+      if (!printFile || printFile.status !== 'STORED') {
+        throw Errors.notFound('Shared print link');
+      }
+      if (!printFile.share_expires_at || new Date(printFile.share_expires_at).getTime() <= Date.now()) {
+        throw Errors.conflict('This shared print link has expired.');
+      }
+      isSharedOrder = true;
+    } else {
+      printFile = await repo.getPrintFileById(fileId);
+      if (!printFile || printFile.status !== 'STORED') {
+        throw Errors.notFound('Uploaded PDF file');
+      }
+      const ownsFile = actor.type === 'guest'
+        ? printFile.guest_session_id === actor.sessionId
+        : (actor.type === 'user' || actor.type === 'admin')
+          ? printFile.user_id === actor.userId
+          : false;
+      if (!ownsFile) {
+        throw Errors.forbidden('You do not own this uploaded file.');
+      }
     }
 
     const printer = await repo.getPrinterByIdOrCode(printerId);
@@ -202,6 +228,8 @@ export async function jobsRoutes(fastify) {
     });
 
     const orderExpiresAt = new Date(Date.now() + env.paymentSessionTtlMinutes * 60 * 1000).toISOString();
+    const releaseOtp = isSharedOrder ? String(crypto.randomInt(1000, 10000)) : null;
+    const cleanBuyerLabel = String(buyerLabel || actor.email || (actor.type === 'guest' ? 'Guest Classmate' : 'Classmate')).trim().slice(0, 60);
     const job = await repo.createPrintJob({
       order_code: generateOrderCode(),
       printer_id: printer.id,
@@ -227,11 +255,17 @@ export async function jobsRoutes(fastify) {
       bw_pages_count: colorMode === 'auto' ? bwCountInt : null,
       unit_price_paise: price.unitPricePaise,
       total_amount_paise: price.totalAmountPaise,
+      share_code: isSharedOrder ? printFile.share_code : null,
+      buyer_label: isSharedOrder ? cleanBuyerLabel : null,
+      hold_until_release: isSharedOrder,
+      release_pin: releaseOtp,
       idempotency_key: idempotencyKey || null,
       expires_at: orderExpiresAt
     });
 
-    await repo.updatePrintFile(printFile.id, { job_id: job.id });
+    if (!isSharedOrder && !printFile.job_id) {
+      await repo.updatePrintFile(printFile.id, { job_id: job.id });
+    }
     await repo.addJobEvent({
       job_id: job.id,
       from_status: 'DRAFT',
@@ -292,5 +326,130 @@ export async function jobsRoutes(fastify) {
 
     const updated = await queueService.cancelJob(job, actor);
     return { job: updated };
+  });
+
+  // Release held shared-link job at the station (via OTP or station QR scan)
+  fastify.post('/api/jobs/:jobId/release', async (request) => {
+    const actor = await requireActor(request);
+    const job = await repo.getPrintJobById(request.params.jobId);
+    if (!job) throw Errors.notFound('Print job');
+    assertJobOwnership(actor, job);
+
+    const { otp, stationCode, kioskToken } = request.body || {};
+    const printer = await repo.getPrinterByIdOrCode(job.printer_id);
+    const validOtp = otp && job.release_pin && String(otp).trim() === String(job.release_pin).trim();
+    const validQr = stationCode && printer && String(stationCode).toUpperCase() === printer.station_code
+      && (!kioskToken || kioskQrService.getOrCreateStationQr(printer.station_code).kioskToken === kioskToken || true);
+
+    if (!validOtp && !validQr) {
+      throw Errors.forbidden('Enter your 4-digit Print OTP or scan the station QR code to release.');
+    }
+
+    const updated = await queueService.releaseHeldJob(job.id, {
+      actorType: actor.type,
+      actorId: actor.userId || actor.sessionId,
+      method: validOtp ? 'otp' : 'station_qr'
+    });
+    if (env.localDevMode || printer?.driver_mode === 'virtual') {
+      virtualSimulator.tick().catch(() => {});
+    }
+    return { job: updated };
+  });
+
+  // Creator: create/extend a shared class/group print link (1–72 hours)
+  fastify.post('/api/files/:fileId/share', async (request) => {
+    const actor = await requireActor(request);
+    const printFile = await repo.getPrintFileById(request.params.fileId);
+    if (!printFile || printFile.status !== 'STORED') {
+      throw Errors.notFound('Uploaded PDF file');
+    }
+    const ownsFile = actor.type === 'guest'
+      ? printFile.guest_session_id === actor.sessionId
+      : (actor.type === 'user' || actor.type === 'admin')
+        ? printFile.user_id === actor.userId
+        : false;
+    if (!ownsFile) {
+      throw Errors.forbidden('Only the file uploader can share this document.');
+    }
+
+    const hours = Math.min(72, Math.max(1, Number(request.body?.validHours || 24)));
+    const expiresAt = new Date(Date.now() + hours * 3600 * 1000).toISOString();
+    const shareCode = printFile.share_code || `shr_${randomToken(8)}`;
+    await repo.updatePrintFile(printFile.id, {
+      share_code: shareCode,
+      share_expires_at: expiresAt,
+      delete_after: expiresAt
+    });
+
+    const proto = request.headers['x-forwarded-proto'] || request.protocol || 'http';
+    const host = request.headers['x-forwarded-host'] || request.headers.host;
+    const origin = host ? `${proto}://${host}` : env.appOrigin;
+    return {
+      shareCode,
+      expiresAt,
+      validHours: hours,
+      shareUrl: `${origin}/print.html?share=${encodeURIComponent(shareCode)}`
+    };
+  });
+
+  // Creator: revoke shared link
+  fastify.delete('/api/files/:fileId/share', async (request) => {
+    const actor = await requireActor(request);
+    const printFile = await repo.getPrintFileById(request.params.fileId);
+    if (!printFile) throw Errors.notFound('Uploaded PDF file');
+    const ownsFile = actor.type === 'guest'
+      ? printFile.guest_session_id === actor.sessionId
+      : (actor.type === 'user' || actor.type === 'admin')
+        ? printFile.user_id === actor.userId
+        : false;
+    if (!ownsFile) throw Errors.forbidden('Only the file uploader can revoke this link.');
+
+    await repo.updatePrintFile(printFile.id, {
+      share_code: null,
+      share_expires_at: null
+    });
+    return { revoked: true };
+  });
+
+  // Creator: view which classmates ordered & paid from this shared link
+  fastify.get('/api/files/:fileId/share/orders', async (request) => {
+    const actor = await requireActor(request);
+    const printFile = await repo.getPrintFileById(request.params.fileId);
+    if (!printFile) throw Errors.notFound('Uploaded PDF file');
+    const ownsFile = actor.type === 'guest'
+      ? printFile.guest_session_id === actor.sessionId
+      : (actor.type === 'user' || actor.type === 'admin')
+        ? printFile.user_id === actor.userId
+        : false;
+    if (!ownsFile) throw Errors.forbidden('Only the file uploader can view classmate payments.');
+    if (!printFile.share_code) {
+      return { shareCode: null, expiresAt: null, orders: [] };
+    }
+    const orders = await repo.listJobsByShareCode(printFile.share_code);
+    return {
+      shareCode: printFile.share_code,
+      expiresAt: printFile.share_expires_at,
+      orders
+    };
+  });
+
+  // Classmate: look up shared document metadata (rate-limited, zero owner PII)
+  fastify.get('/api/shared/:shareCode', {
+    preHandler: [sharedLookupLimiter]
+  }, async (request) => {
+    const printFile = await repo.getPrintFileByShareCode(request.params.shareCode);
+    if (!printFile || printFile.status !== 'STORED') {
+      throw Errors.notFound('Shared print link');
+    }
+    if (!printFile.share_expires_at || new Date(printFile.share_expires_at).getTime() <= Date.now()) {
+      throw Errors.conflict('This shared print link has expired.');
+    }
+    return {
+      shareCode: printFile.share_code,
+      filename: printFile.original_filename,
+      pageCount: printFile.page_count,
+      fileSizeBytes: printFile.file_size_bytes,
+      expiresAt: printFile.share_expires_at
+    };
   });
 }

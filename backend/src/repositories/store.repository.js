@@ -376,14 +376,115 @@ export const repo = {
     return localStore.print_files.get(id) || null;
   },
 
-  async getPrintFileByJobId(jobId) {
+  async getPrintFileByShareCode(shareCode) {
+    const code = String(shareCode || '').trim();
+    if (!code) return null;
     if (!env.localDevMode) {
-      const { data, error } = await getSupabaseAdmin().from('print_files').select('*').eq('job_id', jobId).maybeSingle();
+      const { data, error } = await getSupabaseAdmin()
+        .from('print_files')
+        .select('*')
+        .eq('share_code', code)
+        .maybeSingle();
       if (error) throw error;
       return data;
     }
     for (const f of localStore.print_files.values()) {
-      if (f.job_id === jobId) return f;
+      if (f.share_code === code) return f;
+    }
+    return null;
+  },
+
+  async listJobsByShareCode(shareCode) {
+    const code = String(shareCode || '').trim();
+    if (!code) return [];
+    if (!env.localDevMode) {
+      const { data: jobs, error } = await getSupabaseAdmin()
+        .from('print_jobs')
+        .select('id, order_code, buyer_label, copies, selected_pages_count, total_amount_paise, status, created_at, released_at')
+        .eq('share_code', code)
+        .order('created_at', { ascending: false })
+        .limit(100);
+      if (error) throw error;
+      const jobIds = (jobs || []).map((j) => j.id);
+      const payByJob = new Map();
+      if (jobIds.length > 0) {
+        const { data: pays } = await getSupabaseAdmin()
+          .from('payments')
+          .select('job_id, status, confirmed_at')
+          .in('job_id', jobIds);
+        for (const p of pays || []) {
+          payByJob.set(p.job_id, p);
+        }
+      }
+      return (jobs || []).map((j) => {
+        const pay = payByJob.get(j.id);
+        return {
+          ...j,
+          payment_status: pay?.status || 'PENDING',
+          paid_at: pay?.confirmed_at || null
+        };
+      });
+    }
+    const jobs = Array.from(localStore.print_jobs.values())
+      .filter((j) => j.share_code === code)
+      .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+    return jobs.map((j) => {
+      const pay = Array.from(localStore.payments.values()).find((p) => p.job_id === j.id);
+      return {
+        id: j.id,
+        order_code: j.order_code,
+        buyer_label: j.buyer_label || 'Classmate',
+        copies: j.copies,
+        selected_pages_count: j.selected_pages_count,
+        total_amount_paise: j.total_amount_paise,
+        status: j.status,
+        created_at: j.created_at,
+        released_at: j.released_at || null,
+        payment_status: pay?.status || 'PENDING',
+        paid_at: pay?.confirmed_at || null
+      };
+    });
+  },
+
+  async findHeldJobByOtp(printerId, otp) {
+    const cleanOtp = String(otp || '').trim();
+    if (!cleanOtp) return null;
+    if (!env.localDevMode) {
+      const { data, error } = await getSupabaseAdmin()
+        .from('print_jobs')
+        .select('*')
+        .eq('printer_id', printerId)
+        .eq('status', 'PAID_HELD')
+        .eq('release_pin', cleanOtp)
+        .is('released_at', null)
+        .maybeSingle();
+      if (error) throw error;
+      return data;
+    }
+    for (const j of localStore.print_jobs.values()) {
+      if (j.printer_id === printerId && j.status === 'PAID_HELD' && j.release_pin === cleanOtp && !j.released_at) {
+        return j;
+      }
+    }
+    return null;
+  },
+
+  async getPrintFileByJobId(jobId) {
+    if (!env.localDevMode) {
+      const { data, error } = await getSupabaseAdmin().from('print_files').select('*').eq('job_id', jobId).maybeSingle();
+      if (error) throw error;
+      if (data) return data;
+    } else {
+      for (const f of localStore.print_files.values()) {
+        if (f.job_id === jobId) return f;
+      }
+    }
+    const job = await this.getPrintJobById(jobId);
+    if (job?.share_code) {
+      return this.getPrintFileByShareCode(job.share_code);
+    }
+    if (job?.file_id) {
+      return this.getPrintFileById(job.file_id);
     }
     return null;
   },

@@ -1,4 +1,4 @@
-import { PDFDocument } from 'pdf-lib';
+import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import { Errors } from '../utils/errors.js';
 import { sha256 } from '../utils/crypto.js';
 import { env } from '../config/env.js';
@@ -103,4 +103,45 @@ export function parseAndValidatePageRange(pageRange, totalPages) {
     pages,
     count: pages.length
   };
+}
+
+/**
+ * Generates a 1-page A4 self-test & alignment PDF for remote printer diagnostics.
+ */
+export async function createCalibrationTestPdfBuffer({ stationCode, printerName }) {
+  const doc = await PDFDocument.create();
+  const page = doc.addPage([595.28, 841.89]);
+  const fontBold = await doc.embedFont(StandardFonts.HelveticaBold);
+  const fontReg = await doc.embedFont(StandardFonts.Helvetica);
+
+  page.drawRectangle({ x: 40, y: 740, width: 515, height: 60, color: rgb(0.95, 0.42, 0.06) });
+  page.drawText('printora. — Printer Self-Test Page', { x: 56, y: 764, size: 20, font: fontBold, color: rgb(1, 1, 1) });
+
+  page.drawText(`Station: ${stationCode}`, { x: 44, y: 700, size: 14, font: fontBold, color: rgb(0.08, 0.08, 0.08) });
+  page.drawText(`Printer: ${printerName}`, { x: 44, y: 678, size: 12, font: fontReg, color: rgb(0.25, 0.25, 0.25) });
+  page.drawText(`Generated: ${new Date().toISOString()}`, { x: 44, y: 658, size: 11, font: fontReg, color: rgb(0.35, 0.35, 0.35) });
+
+  // CMYK + Grayscale alignment bars
+  const swatches = [
+    rgb(0, 0.68, 0.94),
+    rgb(0.93, 0, 0.55),
+    rgb(1, 0.95, 0),
+    rgb(0.08, 0.08, 0.08),
+    rgb(0.55, 0.55, 0.55),
+    rgb(0.85, 0.85, 0.85)
+  ];
+  swatches.forEach((c, idx) => {
+    page.drawRectangle({ x: 44 + idx * 82, y: 580, width: 72, height: 34, color: c });
+  });
+
+  page.drawRectangle({
+    x: 40,
+    y: 40,
+    width: 515,
+    height: 760,
+    borderColor: rgb(0.85, 0.85, 0.85),
+    borderWidth: 1
+  });
+
+  return Buffer.from(await doc.save());
 }

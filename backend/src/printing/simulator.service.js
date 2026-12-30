@@ -96,9 +96,12 @@ class VirtualPrinterSimulator {
         last_heartbeat_at: new Date().toISOString()
       });
 
-      // Delete temporary PDF after completion
+      // Delete temporary PDF after completion unless it is an active shared print file within its TTL
       const file = await repo.getPrintFileByJobId(job.id);
-      if (file && file.status === 'STORED') {
+      const keepSharedFile = Boolean(
+        file?.share_code && file?.delete_after && new Date(file.delete_after).getTime() > Date.now()
+      );
+      if (file && file.status === 'STORED' && !keepSharedFile) {
         await storageService.deleteTempPdf(file.storage_path).catch(() => {});
         await repo.updatePrintFile(file.id, { status: 'DELETED', deleted_at: new Date().toISOString() });
       }

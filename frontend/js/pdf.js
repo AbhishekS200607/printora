@@ -9,10 +9,83 @@ async function loadPdfJs() {
   return pdfjsLib;
 }
 
-export async function openPdfFromArrayBuffer(arrayBuffer) {
+export async function openPdfFromArrayBuffer(arrayBuffer, password = undefined) {
   const lib = await loadPdfJs();
-  const loadingTask = lib.getDocument({ data: new Uint8Array(arrayBuffer) });
+  const loadingTask = lib.getDocument({ data: new Uint8Array(arrayBuffer), password });
   return loadingTask.promise;
+}
+
+/**
+ * Checks if a PDF is password-protected; if so, unlocks it via pdf.js with user password,
+ * renders each page to ~150-200 DPI canvas, and assembles an unlocked pdf-lib PDF.
+ */
+export async function unlockEncryptedPdfIfNeeded(file, promptPasswordFn, maxPdfSizeMb = 20, onProgress = null) {
+  const lib = await loadPdfJs();
+  const buf = await file.arrayBuffer();
+  let pdfDoc = null;
+  let usedPassword = false;
+
+  try {
+    pdfDoc = await lib.getDocument({ data: new Uint8Array(buf) }).promise;
+    return { file, unlocked: false };
+  } catch (err) {
+    if (err?.name !== 'PasswordException') {
+      throw err;
+    }
+    usedPassword = true;
+    let isRetry = false;
+    while (!pdfDoc) {
+      const password = await promptPasswordFn(isRetry, file.name);
+      if (password === null) {
+        throw new Error('Password entry cancelled.');
+      }
+      try {
+        pdfDoc = await lib.getDocument({ data: new Uint8Array(buf), password }).promise;
+      } catch (pwErr) {
+        if (pwErr?.name === 'PasswordException') {
+          isRetry = true;
+          continue;
+        }
+        throw pwErr;
+      }
+    }
+  }
+
+  if (!usedPassword || !pdfDoc) return { file, unlocked: false };
+
+  const { PDFDocument } = await import(CONFIG.PDF_LIB_URL);
+  const outDoc = await PDFDocument.create();
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+
+  for (let p = 1; p <= pdfDoc.numPages; p++) {
+    onProgress?.(p, pdfDoc.numPages);
+    const page = await pdfDoc.getPage(p);
+    const vp1 = page.getViewport({ scale: 1 });
+    // ~150-200 DPI (2.1x of 72 DPI = ~151 DPI, capped at max 2200px edge)
+    const maxEdge = Math.max(vp1.width, vp1.height) || 842;
+    const scale = Math.min(2.2, 1800 / maxEdge);
+    const vp = page.getViewport({ scale });
+    canvas.width = Math.max(1, Math.round(vp.width));
+    canvas.height = Math.max(1, Math.round(vp.height));
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    await page.render({ canvasContext: ctx, viewport: vp }).promise;
+
+    const jpgDataUrl = canvas.toDataURL('image/jpeg', 0.88);
+    const jpgBytes = Uint8Array.from(atob(jpgDataUrl.split(',')[1]), (c) => c.charCodeAt(0));
+    const jpgImg = await outDoc.embedJpg(jpgBytes);
+    const outPage = outDoc.addPage([vp1.width, vp1.height]);
+    outPage.drawImage(jpgImg, { x: 0, y: 0, width: vp1.width, height: vp1.height });
+  }
+
+  const outBytes = await outDoc.save();
+  if (outBytes.byteLength > maxPdfSizeMb * 1024 * 1024) {
+    throw new Error(`Unlocked PDF exceeds the ${maxPdfSizeMb} MB upload limit.`);
+  }
+  const baseName = (file.name || 'document.pdf').replace(/\.pdf$/i, '');
+  const unlockedFile = new File([outBytes], `${baseName}.pdf`, { type: 'application/pdf' });
+  return { file: unlockedFile, unlocked: true };
 }
 
 export async function renderPdfPageToCanvas(pdfDoc, pageNumber, canvas, scale = 1.15) {

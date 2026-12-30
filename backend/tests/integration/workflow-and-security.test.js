@@ -510,5 +510,112 @@ test('Kiosk token board returns order codes only and rotates QR after scan claim
   assert.ok('bwPages' in analytics.colorSplit && 'colorPages' in analytics.colorSplit);
   assert.ok(Array.isArray(analytics.supplyUsage) && analytics.supplyUsage.length >= 1);
 
+  // Admin Remote Self-Test Page creates normal print_files + QUEUED TEST-XXXX job with admin user_id
+  const testPageRes = await app.inject({
+    method: 'POST',
+    url: '/api/admin/printers/LIB-01/test-page',
+    headers: { cookie: adminCookie },
+    payload: {}
+  });
+  assert.equal(testPageRes.statusCode, 200);
+  const testJob = testPageRes.json().job;
+  assert.ok(testJob.order_code.startsWith('TEST-'));
+  assert.equal(testJob.total_amount_paise, 0);
+  assert.ok(testJob.user_id);
+
+  await app.close();
+});
+
+test('Shared print link tracks classmate payments, holds job until 4-digit OTP release, and preserves shared PDF', async () => {
+  process.env.NODE_ENV = 'test';
+  resetLocalStore();
+  const app = await buildApp();
+  const { repo } = await import('../../src/repositories/store.repository.js');
+
+  // Creator uploads a PDF
+  const creatorGuest = await app.inject({ method: 'POST', url: '/api/auth/guest', payload: {} });
+  const creatorCookie = creatorGuest.headers['set-cookie'].split(';')[0];
+  const mp = buildMultipart('class-notes.pdf', await createPdfBuffer(2));
+  const up = await app.inject({
+    method: 'POST',
+    url: '/api/files/upload',
+    headers: { cookie: creatorCookie, 'content-type': `multipart/form-data; boundary=${mp.boundary}` },
+    payload: mp.payload
+  });
+  const fileId = up.json().fileId;
+
+  // Creator generates 6-hour share link
+  const shareRes = await app.inject({
+    method: 'POST',
+    url: `/api/files/${fileId}/share`,
+    headers: { cookie: creatorCookie },
+    payload: { validHours: 6 }
+  });
+  assert.equal(shareRes.statusCode, 200);
+  const { shareCode } = shareRes.json();
+  assert.ok(shareCode.startsWith('shr_'));
+
+  // Classmate looks up shared file metadata
+  const lookup = await app.inject({ method: 'GET', url: `/api/shared/${shareCode}` });
+  assert.equal(lookup.statusCode, 200);
+  assert.equal(lookup.json().filename, 'class-notes.pdf');
+
+  // Classmate creates job & pays
+  const mateGuest = await app.inject({ method: 'POST', url: '/api/auth/guest', payload: {} });
+  const mateCookie = mateGuest.headers['set-cookie'].split(';')[0];
+  const jobRes = await app.inject({
+    method: 'POST',
+    url: '/api/jobs',
+    headers: { cookie: mateCookie },
+    payload: { shareCode, buyerLabel: 'Sahil 21CS01', printerId: 'LIB-01', copies: 2 }
+  });
+  assert.equal(jobRes.statusCode, 200);
+  const mateJob = jobRes.json().job;
+  assert.equal(mateJob.hold_until_release, true);
+  assert.match(mateJob.release_pin, /^\d{4}$/);
+
+  const payRes = await app.inject({
+    method: 'POST',
+    url: '/api/payments/sessions',
+    headers: { cookie: mateCookie },
+    payload: { jobId: mateJob.id }
+  });
+  const paySessionId = payRes.json().payment.payment_session_id;
+  const simRes = await app.inject({
+    method: 'POST',
+    url: `/api/payments/checkout/${paySessionId}/simulate`,
+    payload: { outcome: 'SUCCEEDED' }
+  });
+  assert.equal(simRes.statusCode, 200);
+  assert.equal(simRes.json().job.status, 'PAID_HELD');
+
+  // Creator views classmate payment status
+  const ordersRes = await app.inject({
+    method: 'GET',
+    url: `/api/files/${fileId}/share/orders`,
+    headers: { cookie: creatorCookie }
+  });
+  assert.equal(ordersRes.statusCode, 200);
+  assert.equal(ordersRes.json().orders.length, 1);
+  assert.equal(ordersRes.json().orders[0].buyer_label, 'Sahil 21CS01');
+  assert.equal(ordersRes.json().orders[0].payment_status, 'SUCCEEDED');
+
+  // Classmate releases job at kiosk using 4-digit OTP (one-time)
+  const relRes = await app.inject({
+    method: 'POST',
+    url: '/api/kiosk/LIB-01/release-otp',
+    payload: { otp: mateJob.release_pin }
+  });
+  assert.equal(relRes.statusCode, 200);
+  assert.equal(relRes.json().released, true);
+
+  const afterJob = await repo.getPrintJobById(mateJob.id);
+  assert.ok(['QUEUED', 'ASSIGNED', 'PRINTING', 'COMPLETED'].includes(afterJob.status));
+  assert.equal(afterJob.release_pin, null);
+
+  // Shared file remains STORED within its TTL
+  const sharedFile = await repo.getPrintFileById(fileId);
+  assert.equal(sharedFile.status, 'STORED');
+
   await app.close();
 });

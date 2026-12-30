@@ -7,7 +7,8 @@ import { paymentReconciliationService } from '../payments/reconciliation.service
 const VALID_TRANSITIONS = {
   DRAFT: ['VALIDATED', 'CANCELLED', 'EXPIRED'],
   VALIDATED: ['AWAITING_PAYMENT', 'CANCELLED', 'EXPIRED'],
-  AWAITING_PAYMENT: ['QUEUED', 'CANCELLED', 'EXPIRED', 'REVIEW_REQUIRED'],
+  AWAITING_PAYMENT: ['QUEUED', 'PAID_HELD', 'CANCELLED', 'EXPIRED', 'REVIEW_REQUIRED'],
+  PAID_HELD: ['QUEUED', 'CANCELLED', 'REVIEW_REQUIRED'],
   QUEUED: ['ASSIGNED', 'CANCELLED', 'EXPIRED'],
   ASSIGNED: ['PRINTING', 'QUEUED', 'FAILED', 'REVIEW_REQUIRED'],
   PRINTING: ['COMPLETED', 'FAILED', 'REVIEW_REQUIRED'],
@@ -55,7 +56,18 @@ export const queueService = {
   },
 
   async enqueuePaidJob(jobId, paymentSessionId) {
+    const existing = await repo.getPrintJobById(jobId);
+    if (!existing) throw Errors.notFound('Print job');
     const now = new Date().toISOString();
+
+    if (existing.hold_until_release && !existing.released_at) {
+      return this.transitionState(jobId, 'PAID_HELD', {
+        actorType: 'payment',
+        actorId: paymentSessionId,
+        message: 'Payment confirmed; held until OTP or station QR release'
+      });
+    }
+
     const job = await this.transitionState(jobId, 'QUEUED', {
       actorType: 'payment',
       actorId: paymentSessionId,
@@ -113,14 +125,40 @@ export const queueService = {
       await paymentReconciliationService.recalculateFifoQueue();
     }
 
-    // Clean up ephemeral PDF immediately
+    // Clean up ephemeral PDF immediately unless it is an active shared print file within its TTL
     const file = await repo.getPrintFileByJobId(job.id);
-    if (file && file.status === 'STORED') {
+    const keepSharedFile = Boolean(
+      file?.share_code && file?.delete_after && new Date(file.delete_after).getTime() > Date.now()
+    );
+    if (file && file.status === 'STORED' && !keepSharedFile) {
       await storageService.deleteTempPdf(file.storage_path).catch(() => {});
       await repo.updatePrintFile(file.id, { status: 'DELETED', deleted_at: new Date().toISOString() });
     }
 
     await this.recalculateQueuePositions(job.printer_id);
     return updated;
+  },
+
+  async releaseHeldJob(jobId, { actorType = 'user', actorId = null, method = 'otp' } = {}) {
+    const job = await repo.getPrintJobById(jobId);
+    if (!job) throw Errors.notFound('Print job');
+    if (job.status !== 'PAID_HELD') {
+      throw Errors.conflict(`Job is ${job.status} and does not require release.`);
+    }
+    const now = new Date().toISOString();
+    const updated = await this.transitionState(job.id, 'QUEUED', {
+      actorType,
+      actorId,
+      message: `Job released at station via ${method}`,
+      extraUpdates: {
+        queued_at: now,
+        released_at: now,
+        release_pin: null
+      }
+    });
+    await this.recalculateQueuePositions(updated.printer_id);
+    const refreshed = await repo.getPrintJobById(updated.id);
+    realtimeHub.broadcast('queue.updated', { printerId: updated.printer_id }, { public: true });
+    return refreshed || updated;
   }
 };

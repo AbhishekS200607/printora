@@ -13,6 +13,7 @@ import { gmailObserverService } from '../payments/gmail-observer.service.js';
 import { verificationAdapter } from '../payments/verification.adapter.js';
 import { Errors } from '../utils/errors.js';
 import { sha256, randomToken } from '../utils/crypto.js';
+import { createCalibrationTestPdfBuffer } from '../services/pdf.service.js';
 
 export async function adminRoutes(fastify) {
   // All admin routes require explicit admin role
@@ -347,6 +348,77 @@ export async function adminRoutes(fastify) {
       agentToken: plainToken,
       note: 'Store this token in the Raspberry Pi agent environment. It will not be shown again.'
     };
+  });
+
+  // Remote Printer Self-Test Page (Admin)
+  fastify.post('/api/admin/printers/:printerId/test-page', async (request) => {
+    const actor = await requireAdmin(request);
+    const printer = await repo.getPrinterByIdOrCode(request.params.printerId);
+    if (!printer) throw Errors.notFound('Printer');
+
+    const pdfBuffer = await createCalibrationTestPdfBuffer({
+      stationCode: printer.station_code,
+      printerName: printer.name
+    });
+    const ttlMinutes = Number((await repo.getSetting('temp_file_ttl_minutes')) ?? env.tempFileTtlMinutes);
+    const deleteAfter = new Date(Date.now() + ttlMinutes * 60 * 1000).toISOString();
+    const storagePath = `temp/${actor.userId}/${randomToken(12)}.pdf`;
+
+    await storageService.uploadTempPdf(storagePath, pdfBuffer);
+
+    const printFile = await repo.createPrintFile({
+      job_id: null,
+      user_id: actor.userId,
+      guest_session_id: null,
+      storage_bucket: env.supabaseStorageBucket,
+      storage_path: storagePath,
+      original_filename: `test-page-${printer.station_code}.pdf`,
+      mime_type: 'application/pdf',
+      file_size_bytes: pdfBuffer.length,
+      sha256_hash: sha256(pdfBuffer),
+      page_count: 1,
+      delete_after: deleteAfter
+    });
+
+    const now = new Date().toISOString();
+    const orderCode = `TEST-${randomToken(3).toUpperCase()}`;
+    const job = await repo.createPrintJob({
+      order_code: orderCode,
+      printer_id: printer.id,
+      user_id: actor.userId,
+      guest_session_id: null,
+      status: 'QUEUED',
+      queued_at: now,
+      document_name: printFile.original_filename,
+      total_pdf_pages: 1,
+      page_range: 'all',
+      selected_pages_count: 1,
+      copies: 1,
+      color_mode: printer.capabilities?.supports_color ? 'color' : 'bw',
+      paper_size: 'A4',
+      duplex: false,
+      unit_price_paise: 0,
+      total_amount_paise: 0
+    });
+
+    await repo.updatePrintFile(printFile.id, { job_id: job.id });
+    await queueService.recalculateQueuePositions(printer.id);
+    await repo.addAuditLog({
+      actor_type: 'admin',
+      actor_id: actor.userId,
+      action: 'printer.test_page',
+      resource_type: 'printer',
+      resource_id: printer.id,
+      ip_hash: sha256(request.ip || ''),
+      details: { jobId: job.id, orderCode }
+    });
+
+    realtimeHub.broadcast('queue.updated', { printerId: printer.id }, { public: true });
+    if (env.localDevMode || printer.driver_mode === 'virtual') {
+      virtualSimulator.tick().catch(() => {});
+    }
+
+    return { job, orderCode };
   });
 
   // Payments history

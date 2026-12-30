@@ -40,6 +40,7 @@ export async function initAdminPrinters() {
                 <button class="btn btn-danger" data-pid="${p.id}" data-act="paper_jam">Inject Jam</button>
                 <button class="btn btn-danger" data-pid="${p.id}" data-act="paper_empty">Inject Paper Empty</button>
                 <button class="btn btn-secondary" data-rotate-qr="${escapeHtml(p.station_code)}">Rotate QR</button>
+                <button class="btn btn-secondary" data-test-page="${p.id}">Print Test Page</button>
                 <button class="btn btn-primary" data-rotate="${p.id}">Rotate Agent Token</button>
                 <a class="btn btn-secondary" href="/kiosk.html?station=${encodeURIComponent(p.station_code)}" target="_blank" rel="noopener">Kiosk Display ↗</a>
               </div>
@@ -55,6 +56,20 @@ export async function initAdminPrinters() {
         await apiFetch(`/kiosk/${encodeURIComponent(code)}/rotate-qr`, { method: 'POST', body: {} });
         notify('SUCCESS', 'QR rotated', `Generated fresh backend QR for ${code}.`);
         await loadPrinters();
+      });
+    });
+
+    listEl.querySelectorAll('[data-test-page]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        try {
+          const res = await apiFetch(`/admin/printers/${btn.dataset.testPage}/test-page`, { method: 'POST', body: {} });
+          notify('SUCCESS', 'Test page queued', `Calibration job ${res.orderCode} queued.`);
+        } catch (err) {
+          notify('ERROR', 'Test page failed', err.message);
+        } finally {
+          btn.disabled = false;
+        }
       });
     });
 

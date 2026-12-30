@@ -8,6 +8,7 @@ import { openBottomSheet } from './components/bottom-sheet.js';
 import { renderProgress } from './components/progress.js';
 import { getStationDisplay } from './station.js';
 import { isSupportedImageFile, convertImageFileToPdf, getPdfPageCount, mergePdfFiles } from './image-to-pdf.js';
+import { unlockEncryptedPdfIfNeeded } from './pdf.js';
 import { formatFileSize } from './config.js';
 
 export async function initHomePage() {
@@ -273,6 +274,48 @@ export async function initHomePage() {
     }
   });
 
+  function promptPdfPasswordModal(isRetry, filename) {
+    return new Promise((resolve) => {
+      const backdrop = document.createElement('div');
+      backdrop.className = 'backdrop open';
+      backdrop.innerHTML = `
+        <div class="modal-dialog stack-md" role="dialog" aria-modal="true" aria-labelledby="unlock-pdf-title">
+          <h3 id="unlock-pdf-title" class="section-title">Unlock Protected PDF</h3>
+          <p style="font-size:0.88rem;color:var(--text-secondary);">
+            <strong>${escapeHtml(filename || 'This PDF')}</strong> is password-protected. It is unlocked locally in your browser — your password is never sent to the server.
+          </p>
+          ${isRetry ? '<p style="font-size:0.84rem;color:var(--error);font-weight:600;">Incorrect password — please try again.</p>' : ''}
+          <div style="position:relative;">
+            <input id="pdf-unlock-pw" class="input" type="password" placeholder="Enter PDF password" autocomplete="off" style="padding-right:70px;" />
+            <button id="pdf-unlock-toggle" type="button" class="btn btn-ghost" style="position:absolute;right:6px;top:50%;transform:translateY(-50%);min-height:32px;padding:0 10px;font-size:0.78rem;">Show</button>
+          </div>
+          <div class="row-wrap" style="justify-content:flex-end;">
+            <button id="pdf-unlock-cancel" type="button" class="btn btn-secondary">Cancel</button>
+            <button id="pdf-unlock-ok" type="button" class="btn btn-primary">Unlock &amp; Continue</button>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(backdrop);
+      const pwInput = backdrop.querySelector('#pdf-unlock-pw');
+      const toggleBtn = backdrop.querySelector('#pdf-unlock-toggle');
+      const finish = (val) => {
+        backdrop.remove();
+        resolve(val);
+      };
+      toggleBtn.addEventListener('click', () => {
+        const show = pwInput.type === 'password';
+        pwInput.type = show ? 'text' : 'password';
+        toggleBtn.textContent = show ? 'Hide' : 'Show';
+      });
+      backdrop.querySelector('#pdf-unlock-cancel').addEventListener('click', () => finish(null));
+      backdrop.querySelector('#pdf-unlock-ok').addEventListener('click', () => finish(pwInput.value));
+      pwInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') finish(pwInput.value);
+      });
+      setTimeout(() => pwInput.focus(), 40);
+    });
+  }
+
   async function handleFilesSelection(fileList) {
     const files = Array.from(fileList || []).filter(Boolean);
     if (!files.length) return;
@@ -304,9 +347,18 @@ export async function initHomePage() {
         return;
       }
       uploadProgressWrap.style.display = 'block';
-      renderProgress(uploadProgressWrap, 8, isImg ? 'Converting image to A4 PDF...' : 'Validating & uploading PDF...');
+      renderProgress(uploadProgressWrap, 8, isImg ? 'Converting image to A4 PDF...' : 'Checking & uploading PDF...');
       try {
-        const pdfFile = isImg ? await convertImageFileToPdf(file) : file;
+        let pdfFile = isImg ? await convertImageFileToPdf(file) : file;
+        if (isPdf) {
+          const unlocked = await unlockEncryptedPdfIfNeeded(
+            pdfFile,
+            promptPdfPasswordModal,
+            maxPdfSizeMb,
+            (p, tot) => renderProgress(uploadProgressWrap, Math.round((p / tot) * 35), `Unlocking page ${p} of ${tot}...`)
+          );
+          pdfFile = unlocked.file;
+        }
         await uploadSingleAndRedirect(pdfFile);
       } catch (err) {
         uploadProgressWrap.style.display = 'none';
@@ -324,7 +376,11 @@ export async function initHomePage() {
         continue;
       }
       try {
-        const pdfFile = isImg ? await convertImageFileToPdf(file) : file;
+        let pdfFile = isImg ? await convertImageFileToPdf(file) : file;
+        if (isPdf) {
+          const unlocked = await unlockEncryptedPdfIfNeeded(pdfFile, promptPdfPasswordModal, maxPdfSizeMb);
+          pdfFile = unlocked.file;
+        }
         const pageCount = isImg ? 1 : await getPdfPageCount(pdfFile);
         mergeQueue.push({ originalName: file.name, pdfFile, pageCount });
       } catch (err) {

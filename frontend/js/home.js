@@ -44,6 +44,7 @@ export async function initHomeDashboard() {
   const scannedStation = homeParams.get('station');
   const scannedKioskToken = homeParams.get('kiosk_token');
   if (scannedStation && scannedKioskToken) {
+    sessionStorage.setItem('sp_scanned_station', scannedStation.toUpperCase());
     const claimKey = `sp_kiosk_claimed:${scannedKioskToken}`;
     if (!sessionStorage.getItem(claimKey)) {
       sessionStorage.setItem(claimKey, '1');

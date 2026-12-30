@@ -23,6 +23,9 @@ export async function initKioskBoard() {
   const qrBoxEl = document.getElementById('kiosk-qr-box');
   const scanIdEl = document.getElementById('kiosk-scan-id');
   const countdownEl = document.getElementById('kiosk-qr-countdown');
+  const otpForm = document.getElementById('kiosk-otp-form');
+  const otpInput = document.getElementById('kiosk-otp-input');
+  const otpMsg = document.getElementById('kiosk-otp-msg');
 
   let currentToken = '';
   let secondsLeft = AUTO_ROTATE_SECONDS;
@@ -121,6 +124,35 @@ export async function initKioskBoard() {
       document.documentElement.requestFullscreen?.().catch(() => {});
     } else {
       document.exitFullscreen?.().catch(() => {});
+    }
+  });
+
+  otpForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const otp = String(otpInput?.value || '').trim();
+    if (!/^\d{4}$/.test(otp)) {
+      if (otpMsg) {
+        otpMsg.style.color = '#DC2626';
+        otpMsg.textContent = 'Enter a valid 4-digit OTP.';
+      }
+      return;
+    }
+    try {
+      const res = await apiFetch(`/kiosk/${encodeURIComponent(stationCode)}/release-otp`, {
+        method: 'POST',
+        body: { otp }
+      });
+      if (otpInput) otpInput.value = '';
+      if (otpMsg) {
+        otpMsg.style.color = '#15803D';
+        otpMsg.textContent = `Released ${res.orderCode} to print!`;
+      }
+      await loadBoard();
+    } catch (err) {
+      if (otpMsg) {
+        otpMsg.style.color = '#DC2626';
+        otpMsg.textContent = err.message || 'Invalid OTP.';
+      }
     }
   });
 

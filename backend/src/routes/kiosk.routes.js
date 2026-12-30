@@ -1,6 +1,9 @@
 import { env } from '../config/env.js';
 import { repo } from '../repositories/store.repository.js';
 import { kioskQrService } from '../services/kiosk-qr.service.js';
+import { queueService } from '../printing/queue.service.js';
+import { virtualSimulator } from '../printing/simulator.service.js';
+import { createRateLimiter } from '../middleware/rate-limit.js';
 import { requireActor } from '../middleware/auth.js';
 import { Errors } from '../utils/errors.js';
 
@@ -12,6 +15,13 @@ function getRequestOrigin(request) {
 }
 
 export async function kioskRoutes(fastify) {
+  const otpLimiter = createRateLimiter({
+    name: 'kiosk_otp_release',
+    limit: 10,
+    windowSeconds: 300,
+    keyType: 'ip',
+    inMemory: true
+  });
   // Public kiosk board data: order codes + station status + rotating QR (zero PII)
   fastify.get('/api/kiosk/:stationCode', async (request) => {
     const printer = await repo.getPrinterByIdOrCode(request.params.stationCode);
@@ -87,5 +97,32 @@ export async function kioskRoutes(fastify) {
       ...res,
       sessionBound: actor.sessionId || actor.userId || null
     };
+  });
+
+  // Release a held job at the kiosk tablet using its one-time 4-digit OTP
+  fastify.post('/api/kiosk/:stationCode/release-otp', {
+    preHandler: [otpLimiter]
+  }, async (request) => {
+    const printer = await repo.getPrinterByIdOrCode(request.params.stationCode);
+    if (!printer || !printer.is_enabled) {
+      throw Errors.notFound('Printer station');
+    }
+    const otp = String(request.body?.otp || '').trim();
+    if (!/^\d{4}$/.test(otp)) {
+      throw Errors.validation('Please enter a valid 4-digit Print OTP.');
+    }
+    const job = await repo.findHeldJobByOtp(printer.id, otp);
+    if (!job) {
+      throw Errors.notFound('Active held job for this OTP at this station');
+    }
+    const updated = await queueService.releaseHeldJob(job.id, {
+      actorType: 'kiosk',
+      actorId: printer.station_code,
+      method: 'kiosk_otp'
+    });
+    if (env.localDevMode || printer.driver_mode === 'virtual') {
+      virtualSimulator.tick().catch(() => {});
+    }
+    return { released: true, orderCode: updated.order_code, jobId: updated.id };
   });
 }

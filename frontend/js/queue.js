@@ -42,13 +42,42 @@ export async function initStatusPage() {
   const collectCardEl = document.getElementById('collect-card');
   const actionsEl = document.getElementById('status-actions');
   const receiptEl = document.getElementById('receipt-card');
+  let lastNotifiedStatus = null;
+
+  async function maybeSendPickupPush(job, printer) {
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    if (localStorage.getItem(`sp_push_job:${job.id}`) !== '1') return;
+    if (lastNotifiedStatus === job.status) return;
+    if (job.status !== 'COMPLETED' && job.status !== 'REVIEW_REQUIRED') return;
+    lastNotifiedStatus = job.status;
+    localStorage.removeItem(`sp_push_job:${job.id}`);
+
+    const title = job.status === 'COMPLETED'
+      ? `Print Ready · ${job.order_code}`
+      : `Action Needed · ${job.order_code}`;
+    const body = job.status === 'COMPLETED'
+      ? `Collect "${job.document_name}" from ${printer?.name || 'the printer tray'}.`
+      : (job.failure_reason || 'Your print job requires admin review.');
+    const reg = await navigator.serviceWorker?.getRegistration?.().catch(() => null);
+    if (reg?.showNotification) {
+      reg.showNotification(title, {
+        body,
+        icon: '/assets/icons/favicon-512.png',
+        data: { url: `/status.html?jobId=${encodeURIComponent(job.id)}` }
+      }).catch(() => {});
+    } else {
+      new Notification(title, { body });
+    }
+  }
 
   async function loadStatus() {
     const data = await apiFetch(`/jobs/${jobId}`);
     const { job, printer, events, payment, receipt } = data;
     const totalPages = job.selected_pages_count * job.copies;
     const pct = totalPages > 0 ? Math.round((job.pages_printed / totalPages) * 100) : 0;
-    const canCancel = ['DRAFT', 'VALIDATED', 'AWAITING_PAYMENT', 'QUEUED'].includes(job.status);
+    const canCancel = ['DRAFT', 'VALIDATED', 'AWAITING_PAYMENT', 'PAID_HELD', 'QUEUED'].includes(job.status);
+
+    await maybeSendPickupPush(job, printer);
 
     // Hero Section
     if (job.status === 'COMPLETED') {
@@ -66,6 +95,34 @@ export async function initStatusPage() {
         <h2 style="font-size:1.3rem;font-weight:700;">Order #${escapeHtml(job.order_code)}</h2>
         <p style="color:var(--error);font-size:0.9rem;">${escapeHtml(job.failure_reason || 'This print job did not complete.')}</p>
       `;
+    } else if (job.status === 'PAID_HELD') {
+      const scannedMatch = sessionStorage.getItem('sp_scanned_station') === printer?.station_code;
+      heroEl.innerHTML = `
+        <span class="demo-pill" style="font-size:0.85rem;padding:6px 14px;">Held Until At Station</span>
+        <h2 style="font-size:1.35rem;font-weight:800;margin-top:6px;">Order #${escapeHtml(job.order_code)}</h2>
+        <p style="color:var(--text-secondary);font-size:0.92rem;max-width:320px;">
+          Go to <strong>${escapeHtml(printer?.name || 'the printer')}</strong> and enter this 4-digit OTP on the Kiosk screen (or scan the station QR).
+        </p>
+        <div class="card" style="width:100%;max-width:260px;padding:16px;margin-top:6px;background:var(--primary-soft,#FFF0E6);border:1.5px solid rgba(242,107,15,0.35);">
+          <div style="font-size:0.74rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-secondary);">Your Print OTP</div>
+          <div style="font-size:2.3rem;font-weight:800;letter-spacing:0.18em;color:var(--text);font-variant-numeric:tabular-nums;">${escapeHtml(job.release_pin || '••••')}</div>
+        </div>
+        <div class="row-wrap" style="justify-content:center;margin-top:8px;">
+          ${scannedMatch ? `<button type="button" id="release-qr-btn" class="btn btn-primary">I'm at ${escapeHtml(printer.station_code)} — Print Now</button>` : ''}
+        </div>
+      `;
+      document.getElementById('release-qr-btn')?.addEventListener('click', async () => {
+        try {
+          await apiFetch(`/jobs/${job.id}/release`, {
+            method: 'POST',
+            body: { stationCode: printer.station_code }
+          });
+          notify('SUCCESS', 'Released to printer', 'Your job is now in the print queue.');
+          await loadStatus();
+        } catch (err) {
+          notify('ERROR', 'Release failed', err.message);
+        }
+      });
     } else {
       const subText = job.status === 'QUEUED'
         ? `Queue #${job.queue_position || 1} · Est. wait ${formatDuration(job.estimated_wait_seconds)}`
@@ -118,18 +175,62 @@ export async function initStatusPage() {
           <span style="font-size:0.875rem;color:var(--text-secondary);">Your printout is ready at ${escapeHtml(printer?.name || '')} (${escapeHtml(printer?.location || '')}).</span>
         </div>
       `;
+    } else if (job.status === 'PAID_HELD') {
+      const scannedMatch = sessionStorage.getItem('sp_scanned_station') === printer?.station_code;
+      heroEl.innerHTML = `
+        <span class="demo-pill" style="font-size:0.85rem;padding:6px 14px;">Held Until At Station</span>
+        <h2 style="font-size:1.35rem;font-weight:800;margin-top:6px;">Order #${escapeHtml(job.order_code)}</h2>
+        <p style="color:var(--text-secondary);font-size:0.92rem;max-width:320px;">
+          Go to <strong>${escapeHtml(printer?.name || 'the printer')}</strong> and enter this 4-digit OTP on the Kiosk screen (or scan the station QR).
+        </p>
+        <div class="card" style="width:100%;max-width:260px;padding:16px;margin-top:6px;background:var(--primary-soft,#FFF0E6);border:1.5px solid rgba(242,107,15,0.35);">
+          <div style="font-size:0.74rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-secondary);">Your Print OTP</div>
+          <div style="font-size:2.3rem;font-weight:800;letter-spacing:0.18em;color:var(--text);font-variant-numeric:tabular-nums;">${escapeHtml(job.release_pin || '••••')}</div>
+        </div>
+        <div class="row-wrap" style="justify-content:center;margin-top:8px;">
+          ${scannedMatch ? `<button type="button" id="release-qr-btn" class="btn btn-primary">I'm at ${escapeHtml(printer.station_code)} — Print Now</button>` : ''}
+        </div>
+      `;
+      document.getElementById('release-qr-btn')?.addEventListener('click', async () => {
+        try {
+          await apiFetch(`/jobs/${job.id}/release`, {
+            method: 'POST',
+            body: { stationCode: printer.station_code }
+          });
+          notify('SUCCESS', 'Released to printer', 'Your job is now in the print queue.');
+          await loadStatus();
+        } catch (err) {
+          notify('ERROR', 'Release failed', err.message);
+        }
+      });
     } else {
       collectCardEl.style.display = 'none';
     }
 
     // Actions
+    const isPushPending = ['PAID_HELD', 'QUEUED', 'ASSIGNED', 'PRINTING'].includes(job.status);
+    const pushSupported = 'Notification' in window && Notification.permission !== 'denied';
+    const pushEnabled = localStorage.getItem(`sp_push_job:${job.id}`) === '1' && Notification.permission === 'granted';
     actionsEl.innerHTML = `
       <a href="/index.html" class="btn btn-primary btn-block">Done</a>
       <div class="row-wrap" style="justify-content:center;">
+        ${isPushPending && pushSupported ? `<button type="button" id="notify-pickup-btn" class="btn btn-secondary">${pushEnabled ? 'Alerts On ✓' : 'Notify me when ready'}</button>` : ''}
         ${receipt ? `<button type="button" id="print-receipt-btn" class="btn btn-ghost">Print Receipt</button>` : ''}
         ${canCancel ? `<button type="button" id="cancel-job-btn" class="btn btn-ghost" style="color:var(--error);">Cancel Job</button>` : ''}
       </div>
     `;
+
+    document.getElementById('notify-pickup-btn')?.addEventListener('click', async () => {
+      if (!('Notification' in window)) return;
+      const perm = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
+      if (perm === 'granted') {
+        localStorage.setItem(`sp_push_job:${job.id}`, '1');
+        notify('SUCCESS', 'Pickup alerts enabled', 'We will notify you when printing completes.');
+        await loadStatus();
+      } else {
+        notify('WARNING', 'Notifications blocked', 'Allow notifications in browser settings to receive pickup alerts.');
+      }
+    });
 
     document.getElementById('print-receipt-btn')?.addEventListener('click', () => window.print());
     document.getElementById('cancel-job-btn')?.addEventListener('click', async () => {

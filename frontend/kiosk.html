@@ -305,6 +305,12 @@
         <div id="kiosk-qr-countdown" style="font-size:0.78rem;color:#6B6B73;font-weight:600;font-variant-numeric:tabular-nums;">Next auto-refresh in 60s</div>
       </div>
 
+      <form id="kiosk-otp-form" style="width:100%;max-width:290px;display:flex;gap:8px;align-items:center;" autocomplete="off">
+        <input id="kiosk-otp-input" class="input" type="text" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="4-digit Print OTP" aria-label="4-digit Print OTP" style="min-height:42px;text-align:center;font-weight:800;letter-spacing:0.18em;" />
+        <button id="kiosk-otp-btn" type="submit" class="btn btn-primary" style="min-height:42px;white-space:nowrap;">Print OTP</button>
+      </form>
+      <div id="kiosk-otp-msg" style="font-size:0.8rem;min-height:18px;font-weight:600;"></div>
+
       <div class="kiosk-steps-strip">
         <div class="kiosk-step-chip">1. Scan</div>
         <div class="kiosk-step-chip">2. Upload &amp; Pay</div>

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'printora-shell-v3';
+const CACHE_NAME = 'printora-shell-v4';
 const CORE_SHELL = [
   '/',
   '/landing.html',
@@ -69,4 +69,22 @@ self.addEventListener('fetch', (event) => {
       fetch(request).catch(() => caches.match(request).then((r) => r || caches.match('/index.html')))
     );
   }
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl = event.notification.data?.url || '/index.html';
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+      for (const client of clients) {
+        if (client.url.includes(targetUrl) && 'focus' in client) {
+          return client.focus();
+        }
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow(targetUrl);
+      }
+      return null;
+    })
+  );
 });
