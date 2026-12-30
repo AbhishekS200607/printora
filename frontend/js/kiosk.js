@@ -138,14 +138,14 @@ export async function initKioskBoard() {
       return;
     }
     try {
-      const res = await apiFetch(`/kiosk/${encodeURIComponent(stationCode)}/release-otp`, {
+      const res = await apiFetch('/release/pin', {
         method: 'POST',
-        body: { otp }
+        body: { stationCode, pin: otp }
       });
       if (otpInput) otpInput.value = '';
       if (otpMsg) {
         otpMsg.style.color = '#15803D';
-        otpMsg.textContent = `Released ${res.orderCode} to print!`;
+        otpMsg.textContent = `Released ${res.orderCode} (${res.selectedPagesCount}p × ${res.copies}) · Queue #${res.queuePosition}!`;
       }
       await loadBoard();
     } catch (err) {

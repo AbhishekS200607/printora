@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PDFDocument } from 'pdf-lib';
 import { validatePdfBuffer, parseAndValidatePageRange } from '../../src/services/pdf.service.js';
-import { validateCapabilities, calculatePrintPrice } from '../../src/services/pricing.service.js';
+import { validateCapabilities, calculatePrintPrice, calculateSheetsNeeded } from '../../src/services/pricing.service.js';
 
 async function makeSamplePdf(pageCount = 3) {
   const doc = await PDFDocument.create();
@@ -119,4 +119,11 @@ test('N-up pricing and Smart Color Split validation/billing work deterministical
   });
   assert.equal(bulk.bulkDiscountPaise, 1000);
   assert.equal(bulk.totalAmountPaise, 9000);
+});
+
+test('calculateSheetsNeeded computes physical sheets accurately across N-up, duplex, and copies', () => {
+  assert.equal(calculateSheetsNeeded({ selectedPagesCount: 5, pagesPerSheet: 1, duplex: false, copies: 1 }), 5);
+  assert.equal(calculateSheetsNeeded({ selectedPagesCount: 5, pagesPerSheet: 1, duplex: true, copies: 1 }), 3);
+  assert.equal(calculateSheetsNeeded({ selectedPagesCount: 5, pagesPerSheet: 2, duplex: false, copies: 2 }), 6);
+  assert.equal(calculateSheetsNeeded({ selectedPagesCount: 9, pagesPerSheet: 4, duplex: true, copies: 2 }), 4);
 });

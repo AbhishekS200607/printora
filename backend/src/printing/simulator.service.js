@@ -85,25 +85,25 @@ class VirtualPrinterSimulator {
         }
       });
 
-      // Release lease and decrement simulated paper/toner
-      const currentPrinter = await repo.getPrinterByIdOrCode(printer.id);
+      // Release lease and decrement paper sheets
+      const sheetsUsed = Number(job.sheets_needed || totalPages || 1);
+      await repo.decrementPrinterPaperSheets(printer.id, sheetsUsed);
       await repo.updatePrinter(printer.id, {
         active_lease_job_id: null,
         lease_expires_at: null,
         status: 'online',
         status_message: 'Ready to print',
-        paper_level: Math.max(0, (currentPrinter?.paper_level ?? 100) - Math.ceil(totalPages / 5)),
         last_heartbeat_at: new Date().toISOString()
       });
 
-      // Delete temporary PDF after completion unless it is an active shared print file within its TTL
+      // Delete temporary PDF after completion unless it is an active shared print file
       const file = await repo.getPrintFileByJobId(job.id);
-      const keepSharedFile = Boolean(
-        file?.share_code && file?.delete_after && new Date(file.delete_after).getTime() > Date.now()
-      );
-      if (file && file.status === 'STORED' && !keepSharedFile) {
-        await storageService.deleteTempPdf(file.storage_path).catch(() => {});
-        await repo.updatePrintFile(file.id, { status: 'DELETED', deleted_at: new Date().toISOString() });
+      if (file && file.status === 'STORED') {
+        const keepShared = await repo.shouldKeepSharedFile(file);
+        if (!keepShared) {
+          await storageService.deleteTempPdf(file.storage_path).catch(() => {});
+          await repo.updatePrintFile(file.id, { status: 'DELETED', deleted_at: new Date().toISOString() });
+        }
       }
 
       await repo.createNotification({

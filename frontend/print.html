@@ -57,14 +57,14 @@
             <div id="file-name-label" style="font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">document.pdf</div>
             <div id="file-meta-label" style="font-size:0.85rem;color:var(--text-secondary);">0 pages</div>
           </div>
-          <button id="share-class-btn" type="button" class="btn btn-secondary" style="display:none;min-height:38px;padding:0 12px;font-size:0.82rem;">Share with Class</button>
+          <a id="share-class-link" href="/share.html" class="btn btn-secondary" style="display:none;min-height:38px;padding:0 12px;font-size:0.82rem;">Share with Class</a>
           <a href="/index.html" class="btn btn-secondary" style="min-height:38px;padding:0 14px;font-size:0.84rem;">Change</a>
         </div>
 
         <div id="shared-buyer-wrap" class="card stack-sm" style="display:none;padding:12px 14px;background:var(--primary-soft,#FFF0E6);border:1px solid rgba(242,107,15,0.28);">
           <div style="font-size:0.84rem;font-weight:700;">Shared Class Document · Held for Station OTP/QR</div>
           <div style="font-size:0.8rem;color:var(--text-secondary);">After paying, you'll receive a 4-digit OTP to release &amp; print at the station.</div>
-          <input id="shared-buyer-label" class="input" type="text" maxlength="60" placeholder="Your Name or Roll No (optional, shown to sender)" aria-label="Your Name or Roll No" style="min-height:38px;background:var(--surface);" />
+          <input id="shared-buyer-label" class="input" type="text" maxlength="40" placeholder="Your Name or Roll No. (optional, shown to sender)" aria-label="Your Name or Roll No." style="min-height:38px;background:var(--surface);" />
         </div>
 
         <div class="grouped-list no-mobile-blur">
@@ -494,7 +494,7 @@
           body: {
             fileId: fileId || undefined,
             shareCode: shareCode || undefined,
-            buyerLabel: buyerLabelInput ? buyerLabelInput.value.trim() : undefined,
+            payerLabel: buyerLabelInput ? buyerLabelInput.value.trim().slice(0, 40) : undefined,
             printerId: printer.id,
             pageRange: state.pageRange,
             copies: state.copies,
@@ -730,93 +730,10 @@
 
     init();
 
-    // Share with Class modal (for file uploader)
-    const shareBtn = document.getElementById('share-class-btn');
-    if (shareBtn && fileId && !shareCode) {
-      shareBtn.style.display = 'inline-flex';
-      shareBtn.addEventListener('click', async () => {
-        const backdrop = document.createElement('div');
-        backdrop.className = 'backdrop open';
-        backdrop.innerHTML = `
-          <div class="modal-dialog stack-md" role="dialog" aria-modal="true" style="max-width:480px;max-height:85vh;overflow-y:auto;">
-            <div class="row-between">
-              <h3 class="section-title">Share with Class / Group</h3>
-              <button id="share-close-btn" type="button" class="btn btn-ghost" style="min-height:32px;padding:0 10px;">✕</button>
-            </div>
-            <p style="font-size:0.86rem;color:var(--text-secondary);">Classmates can print &amp; pay for their own copies without re-uploading. Their printouts are held until they enter their 4-digit OTP or scan the station QR.</p>
-            <div class="row-wrap" style="align-items:center;">
-              <label for="share-valid-hours" style="font-size:0.84rem;font-weight:700;">Valid for:</label>
-              <select id="share-valid-hours" class="select-compact">
-                <option value="1">1 hour</option>
-                <option value="6">6 hours</option>
-                <option value="24" selected>24 hours</option>
-                <option value="48">48 hours</option>
-              </select>
-              <button id="share-gen-btn" type="button" class="btn btn-primary" style="min-height:38px;">Generate &amp; Copy Link</button>
-            </div>
-            <div id="share-url-box" style="display:none;padding:10px;border-radius:12px;background:var(--surface-muted);font-size:0.8rem;word-break:break-all;"></div>
-            <div class="stack-sm">
-              <div class="row-between">
-                <strong style="font-size:0.88rem;">Classmates Who Ordered</strong>
-                <button id="share-refresh-orders" type="button" class="btn btn-ghost" style="min-height:30px;padding:0 8px;font-size:0.78rem;">Refresh</button>
-              </div>
-              <div id="share-orders-list" style="font-size:0.82rem;color:var(--text-secondary);">Loading…</div>
-            </div>
-          </div>
-        `;
-        document.body.appendChild(backdrop);
-        backdrop.querySelector('#share-close-btn').addEventListener('click', () => backdrop.remove());
-
-        const ordersListEl = backdrop.querySelector('#share-orders-list');
-        const urlBoxEl = backdrop.querySelector('#share-url-box');
-
-        async function loadShareOrders() {
-          try {
-            const data = await apiFetch(`/files/${encodeURIComponent(fileId)}/share/orders`);
-            if (data.shareCode) {
-              const fullUrl = `${window.location.origin}/print.html?share=${encodeURIComponent(data.shareCode)}`;
-              urlBoxEl.style.display = 'block';
-              urlBoxEl.innerHTML = `<strong>Active Link:</strong> <a href="${fullUrl}" style="color:var(--primary);">${fullUrl}</a>`;
-            }
-            const orders = data.orders || [];
-            ordersListEl.innerHTML = orders.length
-              ? orders.map((o) => `
-                  <div class="row-between" style="padding:8px 0;border-bottom:1px solid var(--border);gap:8px;">
-                    <div>
-                      <strong style="color:var(--text);">${escapeHtml(o.buyer_label || 'Classmate')}</strong>
-                      <div style="font-size:0.76rem;">${escapeHtml(o.order_code)} · ${o.copies} cop${o.copies > 1 ? 'ies' : 'y'}</div>
-                    </div>
-                    <div style="text-align:right;">
-                      <strong>${formatPaise(o.total_amount_paise)}</strong>
-                      <div style="font-size:0.74rem;font-weight:700;color:${o.payment_status === 'SUCCEEDED' ? '#15803D' : 'var(--text-secondary)'};">${escapeHtml(o.payment_status)} · ${escapeHtml(o.status)}</div>
-                    </div>
-                  </div>
-                `).join('')
-              : 'No classmates have ordered from this link yet.';
-          } catch (err) {
-            ordersListEl.textContent = err.message || 'Could not load orders.';
-          }
-        }
-
-        backdrop.querySelector('#share-gen-btn').addEventListener('click', async () => {
-          const validHours = Number(backdrop.querySelector('#share-valid-hours').value || 24);
-          try {
-            const res = await apiFetch(`/files/${encodeURIComponent(fileId)}/share`, {
-              method: 'POST',
-              body: { validHours }
-            });
-            urlBoxEl.style.display = 'block';
-            urlBoxEl.innerHTML = `<strong>Active Link (${res.validHours}h):</strong> <a href="${res.shareUrl}" style="color:var(--primary);">${res.shareUrl}</a>`;
-            await navigator.clipboard?.writeText(res.shareUrl).catch(() => {});
-            notify('SUCCESS', 'Link copied', `Valid for ${res.validHours} hour(s).`);
-            await loadShareOrders();
-          } catch (err) {
-            notify('ERROR', 'Share failed', err.message);
-          }
-        });
-        backdrop.querySelector('#share-refresh-orders').addEventListener('click', loadShareOrders);
-        await loadShareOrders();
-      });
+    const shareLink = document.getElementById('share-class-link');
+    if (shareLink && fileId && !shareCode) {
+      shareLink.href = `/share.html?fileId=${encodeURIComponent(fileId)}`;
+      shareLink.style.display = 'inline-flex';
     }
   </script>
 </body>

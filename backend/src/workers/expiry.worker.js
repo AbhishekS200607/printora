@@ -4,7 +4,10 @@ import { paymentReconciliationService } from '../payments/reconciliation.service
 
 export async function runExpiryPass() {
   const nowIso = new Date().toISOString();
-  const jobs = await repo.listExpiredPendingJobs(nowIso);
+  const [jobs, heldJobs] = await Promise.all([
+    repo.listExpiredPendingJobs(nowIso),
+    repo.listExpiredHeldJobs(nowIso)
+  ]);
   let expiredJobs = 0;
 
   for (const job of jobs) {
@@ -23,5 +26,25 @@ export async function runExpiryPass() {
     }
     expiredJobs++;
   }
+
+  for (const held of heldJobs) {
+    await queueService.transitionState(held.id, 'EXPIRED', {
+      actorType: 'system',
+      message: 'Held print expired before OTP/QR release',
+      extraUpdates: { release_pin: null }
+    }).catch(() => {});
+    await repo.createNotification({
+      user_id: held.user_id,
+      guest_session_id: held.guest_session_id,
+      job_id: held.id,
+      category: 'WARNING',
+      code: 'HELD_EXPIRED',
+      title: 'Held print expired',
+      message: 'Held print expired — contact staff for review if you paid.',
+      dedup_key: `held_exp_${held.id}`
+    }).catch(() => {});
+    expiredJobs++;
+  }
+
   return { expiredJobs };
 }

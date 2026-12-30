@@ -394,54 +394,90 @@ export const repo = {
     return null;
   },
 
-  async listJobsByShareCode(shareCode) {
-    const code = String(shareCode || '').trim();
-    if (!code) return [];
+  async shouldKeepSharedFile(file) {
+    if (!file || !file.share_code) return false;
+    const nowMs = Date.now();
+    const unrevokedAndValid = !file.share_revoked_at && file.share_expires_at && new Date(file.share_expires_at).getTime() > nowMs;
+    if (unrevokedAndValid) return true;
+
+    const ACTIVE_SHARED = ['VALIDATED', 'AWAITING_PAYMENT', 'HELD', 'QUEUED', 'ASSIGNED', 'PRINTING'];
     if (!env.localDevMode) {
-      const { data: jobs, error } = await getSupabaseAdmin()
+      const { data } = await getSupabaseAdmin()
         .from('print_jobs')
-        .select('id, order_code, buyer_label, copies, selected_pages_count, total_amount_paise, status, created_at, released_at')
-        .eq('share_code', code)
+        .select('id')
+        .or(`shared_from_file_id.eq.${file.id},share_code.eq.${file.share_code}`)
+        .in('status', ACTIVE_SHARED)
+        .limit(1);
+      return (data || []).length > 0;
+    }
+    for (const j of localStore.print_jobs.values()) {
+      if ((j.shared_from_file_id === file.id || j.share_code === file.share_code) && ACTIVE_SHARED.includes(j.status)) {
+        return true;
+      }
+    }
+    return false;
+  },
+
+  async listJobsByShareCode(shareCode, fileId = null) {
+    const code = String(shareCode || '').trim();
+    if (!code && !fileId) return [];
+    const VISIBLE = ['HELD', 'QUEUED', 'ASSIGNED', 'PRINTING', 'COMPLETED', 'REVIEW_REQUIRED'];
+    if (!env.localDevMode) {
+      let q = getSupabaseAdmin()
+        .from('print_jobs')
+        .select('id, order_code, user_id, payer_label, buyer_label, copies, color_mode, status, created_at')
+        .in('status', VISIBLE)
         .order('created_at', { ascending: false })
         .limit(100);
+      if (fileId && code) q = q.or(`shared_from_file_id.eq.${fileId},share_code.eq.${code}`);
+      else if (fileId) q = q.eq('shared_from_file_id', fileId);
+      else q = q.eq('share_code', code);
+
+      const { data: jobs, error } = await q;
       if (error) throw error;
       const jobIds = (jobs || []).map((j) => j.id);
+      const userIds = Array.from(new Set((jobs || []).map((j) => j.user_id).filter(Boolean)));
       const payByJob = new Map();
+      const nameByUser = new Map();
       if (jobIds.length > 0) {
         const { data: pays } = await getSupabaseAdmin()
           .from('payments')
-          .select('job_id, status, confirmed_at')
-          .in('job_id', jobIds);
-        for (const p of pays || []) {
-          payByJob.set(p.job_id, p);
-        }
+          .select('job_id, confirmed_at')
+          .in('job_id', jobIds)
+          .eq('status', 'SUCCEEDED');
+        for (const p of pays || []) payByJob.set(p.job_id, p.confirmed_at || null);
       }
-      return (jobs || []).map((j) => {
-        const pay = payByJob.get(j.id);
-        return {
-          ...j,
-          payment_status: pay?.status || 'PENDING',
-          paid_at: pay?.confirmed_at || null
-        };
-      });
+      if (userIds.length > 0) {
+        const { data: profs } = await getSupabaseAdmin()
+          .from('profiles')
+          .select('id, full_name')
+          .in('id', userIds);
+        for (const pr of profs || []) nameByUser.set(pr.id, pr.full_name || 'Student');
+      }
+      return (jobs || []).map((j) => ({
+        orderCode: j.order_code,
+        displayName: (j.user_id && nameByUser.get(j.user_id)) || j.payer_label || j.buyer_label || 'Guest',
+        copies: j.copies,
+        colorMode: j.color_mode,
+        status: j.status,
+        paidAt: payByJob.get(j.id) || j.created_at,
+        createdAt: j.created_at
+      }));
     }
     const jobs = Array.from(localStore.print_jobs.values())
-      .filter((j) => j.share_code === code)
+      .filter((j) => VISIBLE.includes(j.status) && ((fileId && j.shared_from_file_id === fileId) || (code && j.share_code === code)))
       .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
     return jobs.map((j) => {
-      const pay = Array.from(localStore.payments.values()).find((p) => p.job_id === j.id);
+      const prof = j.user_id ? localStore.profiles.get(j.user_id) : null;
+      const pay = Array.from(localStore.payments.values()).find((p) => p.job_id === j.id && p.status === 'SUCCEEDED');
       return {
-        id: j.id,
-        order_code: j.order_code,
-        buyer_label: j.buyer_label || 'Classmate',
+        orderCode: j.order_code,
+        displayName: prof?.full_name || j.payer_label || j.buyer_label || 'Guest',
         copies: j.copies,
-        selected_pages_count: j.selected_pages_count,
-        total_amount_paise: j.total_amount_paise,
+        colorMode: j.color_mode,
         status: j.status,
-        created_at: j.created_at,
-        released_at: j.released_at || null,
-        payment_status: pay?.status || 'PENDING',
-        paid_at: pay?.confirmed_at || null
+        paidAt: pay?.confirmed_at || j.created_at,
+        createdAt: j.created_at
       };
     });
   },
@@ -454,7 +490,7 @@ export const repo = {
         .from('print_jobs')
         .select('*')
         .eq('printer_id', printerId)
-        .eq('status', 'PAID_HELD')
+        .eq('status', 'HELD')
         .eq('release_pin', cleanOtp)
         .is('released_at', null)
         .maybeSingle();
@@ -462,11 +498,28 @@ export const repo = {
       return data;
     }
     for (const j of localStore.print_jobs.values()) {
-      if (j.printer_id === printerId && j.status === 'PAID_HELD' && j.release_pin === cleanOtp && !j.released_at) {
+      if (j.printer_id === printerId && j.status === 'HELD' && j.release_pin === cleanOtp && !j.released_at) {
         return j;
       }
     }
     return null;
+  },
+
+  async listExpiredHeldJobs(nowIso) {
+    if (!env.localDevMode) {
+      const { data, error } = await getSupabaseAdmin()
+        .from('print_jobs')
+        .select('*')
+        .eq('status', 'HELD')
+        .lt('held_expires_at', nowIso)
+        .limit(200);
+      if (error) throw error;
+      return data || [];
+    }
+    const nowMs = new Date(nowIso).getTime();
+    return Array.from(localStore.print_jobs.values()).filter(
+      (j) => j.status === 'HELD' && j.held_expires_at && new Date(j.held_expires_at).getTime() < nowMs
+    );
   },
 
   async getPrintFileByJobId(jobId) {
@@ -502,7 +555,7 @@ export const repo = {
   },
 
   async listExpiredPrintFiles(nowIso) {
-    const PROTECTED_STATUSES = new Set(['QUEUED', 'ASSIGNED', 'PRINTING', 'REVIEW_REQUIRED']);
+    const PROTECTED_STATUSES = new Set(['HELD', 'QUEUED', 'ASSIGNED', 'PRINTING', 'REVIEW_REQUIRED']);
     const TERMINAL_STATUSES = new Set(['COMPLETED', 'CANCELLED', 'FAILED', 'EXPIRED']);
 
     if (!env.localDevMode) {
@@ -517,19 +570,21 @@ export const repo = {
       const fileIds = files.map((f) => f.id);
       const { data: jobs, error: jobsErr } = await getSupabaseAdmin()
         .from('print_jobs')
-        .select('id, file_id, status')
-        .in('file_id', fileIds);
+        .select('id, file_id, shared_from_file_id, status')
+        .or(`file_id.in.(${fileIds.join(',')}),shared_from_file_id.in.(${fileIds.join(',')})`);
       if (jobsErr) throw jobsErr;
 
       const protectedFileIds = new Set();
       const nonTerminalJobIds = [];
       const jobToFile = new Map();
       for (const j of jobs || []) {
-        if (PROTECTED_STATUSES.has(j.status)) {
-          protectedFileIds.add(j.file_id);
-        } else if (!TERMINAL_STATUSES.has(j.status)) {
-          nonTerminalJobIds.push(j.id);
-          jobToFile.set(j.id, j.file_id);
+        for (const fid of [j.file_id, j.shared_from_file_id].filter(Boolean)) {
+          if (PROTECTED_STATUSES.has(j.status)) {
+            protectedFileIds.add(fid);
+          } else if (!TERMINAL_STATUSES.has(j.status)) {
+            nonTerminalJobIds.push(j.id);
+            jobToFile.set(j.id, fid);
+          }
         }
       }
 
@@ -546,14 +601,22 @@ export const repo = {
         }
       }
 
-      return files.filter((f) => !protectedFileIds.has(f.id));
+      const result = [];
+      for (const f of files) {
+        if (protectedFileIds.has(f.id)) continue;
+        if (await this.shouldKeepSharedFile(f)) continue;
+        result.push(f);
+      }
+      return result;
     }
 
     const nowMs = new Date(nowIso).getTime();
     const jobsByFile = new Map();
     for (const j of localStore.print_jobs.values()) {
-      if (!jobsByFile.has(j.file_id)) jobsByFile.set(j.file_id, []);
-      jobsByFile.get(j.file_id).push(j);
+      for (const fid of [j.file_id, j.shared_from_file_id].filter(Boolean)) {
+        if (!jobsByFile.has(fid)) jobsByFile.set(fid, []);
+        jobsByFile.get(fid).push(j);
+      }
     }
     const succeededJobIds = new Set(
       Array.from(localStore.payments.values())
@@ -561,13 +624,18 @@ export const repo = {
         .map((p) => p.job_id)
     );
 
-    return Array.from(localStore.print_files.values()).filter((f) => {
-      if (f.status !== 'STORED' || new Date(f.delete_after).getTime() >= nowMs) return false;
+    const out = [];
+    for (const f of localStore.print_files.values()) {
+      if (f.status !== 'STORED' || new Date(f.delete_after).getTime() >= nowMs) continue;
       const linkedJobs = jobsByFile.get(f.id) || [];
-      return !linkedJobs.some(
+      const blockedByJob = linkedJobs.some(
         (j) => PROTECTED_STATUSES.has(j.status) || (succeededJobIds.has(j.id) && !TERMINAL_STATUSES.has(j.status))
       );
-    });
+      if (blockedByJob) continue;
+      if (await this.shouldKeepSharedFile(f)) continue;
+      out.push(f);
+    }
+    return out;
   },
 
   // ---------- Print Jobs ----------
@@ -739,6 +807,54 @@ export const repo = {
       }
     }
     return counts;
+  },
+
+  async getReservedSheetsMap() {
+    const reserved = new Map();
+    const ACTIVE = ['HELD', 'QUEUED', 'ASSIGNED', 'PRINTING'];
+    if (!env.localDevMode) {
+      const { data, error } = await getSupabaseAdmin()
+        .from('print_jobs')
+        .select('printer_id, sheets_needed, selected_pages_count, copies, pages_per_sheet, duplex')
+        .in('status', ACTIVE);
+      if (error) throw error;
+      for (const row of data || []) {
+        const s = Number(row.sheets_needed || 0) || (
+          (row.duplex ? Math.ceil(Math.ceil((row.selected_pages_count || 1) / (row.pages_per_sheet || 1)) / 2) : Math.ceil((row.selected_pages_count || 1) / (row.pages_per_sheet || 1))) * (row.copies || 1)
+        );
+        reserved.set(row.printer_id, (reserved.get(row.printer_id) || 0) + s);
+      }
+      return reserved;
+    }
+    for (const j of localStore.print_jobs.values()) {
+      if (ACTIVE.includes(j.status)) {
+        const s = Number(j.sheets_needed || 0) || (
+          (j.duplex ? Math.ceil(Math.ceil((j.selected_pages_count || 1) / (j.pages_per_sheet || 1)) / 2) : Math.ceil((j.selected_pages_count || 1) / (j.pages_per_sheet || 1))) * (j.copies || 1)
+        );
+        reserved.set(j.printer_id, (reserved.get(j.printer_id) || 0) + s);
+      }
+    }
+    return reserved;
+  },
+
+  async getReservedSheetsForPrinter(printerId) {
+    const map = await this.getReservedSheetsMap();
+    return map.get(printerId) || 0;
+  },
+
+  async decrementPrinterPaperSheets(printerId, sheetsUsed) {
+    const used = Math.max(0, Math.round(Number(sheetsUsed || 0)));
+    if (used === 0) return null;
+    const printer = await this.getPrinterByIdOrCode(printerId);
+    if (!printer) return null;
+    const capacity = Math.max(1, Number(printer.paper_capacity_sheets ?? 500));
+    const currentSheets = Number(printer.paper_sheets ?? Math.round((Number(printer.paper_level ?? 100) / 100) * capacity));
+    const nextSheets = Math.max(0, currentSheets - used);
+    const nextLevel = Math.min(100, Math.max(0, Math.round((nextSheets / capacity) * 100)));
+    return this.updatePrinter(printer.id, {
+      paper_sheets: nextSheets,
+      paper_level: nextLevel
+    });
   },
 
   async claimNextPrintJob(printerId, leaseToken, leaseSeconds = 60) {

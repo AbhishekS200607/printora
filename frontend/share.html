@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Class Share Hub — printora.</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/icons/favicon.svg" />
+  <link rel="stylesheet" href="/css/app.bundle.css" />
+  <link rel="manifest" href="/manifest.json" />
+  <meta name="theme-color" content="#F26B0F" />
+  <script type="module" src="/js/pwa.js"></script>
+</head>
+<body>
+  <main class="mobile-shell page-enter stack-lg">
+    <header class="app-header">
+      <div class="app-header-left">
+        <a href="/index.html" class="back-btn" aria-label="Back to Home">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+        </a>
+        <div>
+          <h1 class="large-title" style="font-size:1.55rem;">Class Share</h1>
+          <p id="share-doc-sub" style="font-size:0.84rem;color:var(--text-secondary);">Share one PDF with your class or group</p>
+        </div>
+      </div>
+      <button id="theme-toggle-btn" type="button" class="theme-toggle" aria-label="Toggle theme"></button>
+    </header>
+
+    <section id="share-missing-file" class="card stack-md" style="display:none;text-align:center;">
+      <h2 style="font-size:1.15rem;font-weight:800;">Pick a PDF to share</h2>
+      <p style="font-size:0.9rem;color:var(--text-secondary);">Upload a PDF first, then tap <strong>Share with Class</strong> on the print settings screen.</p>
+      <a href="/upload.html" class="btn btn-primary">Upload a PDF</a>
+    </section>
+
+    <section id="share-hub-main" class="stack-md" style="display:none;">
+      <article class="card stack-md">
+        <div class="row-between" style="flex-wrap:wrap;gap:10px;">
+          <div>
+            <div id="share-file-name" style="font-weight:800;font-size:1.05rem;">document.pdf</div>
+            <div id="share-status-text" style="font-size:0.82rem;color:var(--text-secondary);">Choose link validity and share with classmates.</div>
+          </div>
+          <span id="share-state-badge" class="badge">Not shared</span>
+        </div>
+
+        <div class="row-wrap" style="align-items:center;">
+          <label for="share-ttl-select" style="font-size:0.86rem;font-weight:700;">Link valid for</label>
+          <select id="share-ttl-select" class="select-compact">
+            <option value="1">1 hour</option>
+            <option value="6" selected>6 hours</option>
+            <option value="24">24 hours</option>
+            <option value="48">48 hours</option>
+            <option value="168">7 days</option>
+          </select>
+          <button id="share-create-btn" type="button" class="btn btn-primary" style="min-height:42px;">Generate &amp; Copy Link</button>
+          <button id="share-revoke-btn" type="button" class="btn btn-secondary" style="display:none;min-height:42px;color:var(--error);">Close Link</button>
+        </div>
+
+        <div id="share-active-box" class="stack-md" style="display:none;padding-top:8px;border-top:1px solid var(--border);">
+          <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center;">
+            <div id="share-qr-box" style="padding:10px;background:#FFFFFF;border:1px solid var(--border);border-radius:16px;display:grid;place-items:center;"></div>
+            <div class="stack-sm" style="flex:1;min-width:200px;">
+              <div style="font-size:0.78rem;font-weight:700;text-transform:uppercase;color:var(--text-secondary);">Share Link</div>
+              <div id="share-url-text" style="font-size:0.84rem;word-break:break-all;padding:10px;border-radius:12px;background:var(--surface-muted);"></div>
+              <button id="share-copy-btn" type="button" class="btn btn-secondary" style="width:fit-content;min-height:38px;">Copy Link</button>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <article class="card stack-sm">
+        <div class="row-between">
+          <h2 style="font-size:1.05rem;font-weight:800;">Who Paid</h2>
+          <button id="share-refresh-btn" type="button" class="btn btn-ghost" style="min-height:34px;padding:0 10px;font-size:0.82rem;">Refresh</button>
+        </div>
+        <p style="font-size:0.82rem;color:var(--text-secondary);">Classmates enter their 4-digit OTP or scan the station QR when they arrive at the printer.</p>
+        <div id="share-orders-list" class="stack-sm" style="font-size:0.86rem;color:var(--text-secondary);">Loading…</div>
+      </article>
+    </section>
+  </main>
+
+  <nav id="mobile-bottom-nav"></nav>
+
+  <script type="module">
+    import { apiFetch, ensureGuestOrUserSession } from '/js/api.js';
+    import { escapeHtml } from '/js/auth.js';
+    import { formatIndianDateTime, statusBadgeClass } from '/js/config.js';
+    import { notify } from '/js/notifications.js';
+    import { renderQrSvg } from '/js/components/qr.js';
+    import { mountThemeToggleButton } from '/js/theme.js';
+    import { mountBottomNav } from '/js/components/bottom-nav.js';
+
+    mountThemeToggleButton(document.getElementById('theme-toggle-btn'));
+    mountBottomNav(document.getElementById('mobile-bottom-nav'), 'jobs');
+
+    await ensureGuestOrUserSession();
+    const params = new URLSearchParams(window.location.search);
+    const fileId = params.get('fileId');
+
+    if (!fileId) {
+      document.getElementById('share-missing-file').style.display = 'flex';
+    } else {
+      document.getElementById('share-hub-main').style.display = 'flex';
+      const ttlSelect = document.getElementById('share-ttl-select');
+      const createBtn = document.getElementById('share-create-btn');
+      const revokeBtn = document.getElementById('share-revoke-btn');
+      const activeBox = document.getElementById('share-active-box');
+      const qrBox = document.getElementById('share-qr-box');
+      const urlText = document.getElementById('share-url-text');
+      const copyBtn = document.getElementById('share-copy-btn');
+      const ordersEl = document.getElementById('share-orders-list');
+      const stateBadge = document.getElementById('share-state-badge');
+      const statusText = document.getElementById('share-status-text');
+      const fileNameEl = document.getElementById('share-file-name');
+      let currentShareUrl = '';
+
+      async function loadShareState() {
+        try {
+          const data = await apiFetch(`/files/${encodeURIComponent(fileId)}/share/orders`);
+          if (data.filename) fileNameEl.textContent = data.filename;
+          const isRevoked = Boolean(data.revokedAt);
+          const isExpired = data.expiresAt && new Date(data.expiresAt).getTime() <= Date.now();
+          if (data.shareCode && !isRevoked && !isExpired) {
+            currentShareUrl = `${window.location.origin}/print.html?share=${encodeURIComponent(data.shareCode)}`;
+            activeBox.style.display = 'flex';
+            revokeBtn.style.display = 'inline-flex';
+            stateBadge.className = 'badge badge-success';
+            stateBadge.textContent = 'ACTIVE';
+            statusText.textContent = `Expires ${formatIndianDateTime(data.expiresAt)}`;
+            urlText.textContent = currentShareUrl;
+            qrBox.innerHTML = renderQrSvg(currentShareUrl, { sizePx: 140 });
+          } else {
+            activeBox.style.display = 'none';
+            revokeBtn.style.display = 'none';
+            stateBadge.className = `badge ${isRevoked ? 'badge-error' : ''}`;
+            stateBadge.textContent = isRevoked ? 'CLOSED' : isExpired ? 'EXPIRED' : 'NOT SHARED';
+            statusText.textContent = isRevoked ? 'Link closed by you. Already-paid jobs still print.' : 'Choose validity and generate a share link.';
+          }
+
+          const orders = data.orders || [];
+          ordersEl.innerHTML = orders.length
+            ? orders.map((o) => `
+                <div class="row-between" style="padding:10px 0;border-bottom:1px solid var(--border);gap:10px;">
+                  <div>
+                    <strong style="color:var(--text);">${escapeHtml(o.displayName || 'Guest')}</strong>
+                    <div style="font-size:0.78rem;">${escapeHtml(o.orderCode)} · ${o.copies} cop${o.copies > 1 ? 'ies' : 'y'} · ${escapeHtml(o.colorMode === 'color' ? 'Colour' : o.colorMode === 'auto' ? 'Smart Split' : 'B&W')}</div>
+                  </div>
+                  <div style="text-align:right;">
+                    <span class="badge ${statusBadgeClass(o.status)}">${escapeHtml(o.status)}</span>
+                    <div style="font-size:0.74rem;margin-top:3px;">${escapeHtml(formatIndianDateTime(o.paidAt || o.createdAt))}</div>
+                  </div>
+                </div>
+              `).join('')
+            : '<div>No paid classmate orders yet.</div>';
+        } catch (err) {
+          ordersEl.textContent = err.message || 'Could not load shared file.';
+        }
+      }
+
+      createBtn.addEventListener('click', async () => {
+        createBtn.disabled = true;
+        try {
+          const ttlHours = Number(ttlSelect.value || 6);
+          const res = await apiFetch(`/files/${encodeURIComponent(fileId)}/share`, {
+            method: 'POST',
+            body: { ttlHours }
+          });
+          await navigator.clipboard?.writeText(res.shareUrl).catch(() => {});
+          notify('SUCCESS', 'Share link ready', 'Link copied to clipboard.');
+          await loadShareState();
+        } catch (err) {
+          notify('ERROR', 'Share failed', err.message);
+        } finally {
+          createBtn.disabled = false;
+        }
+      });
+
+      revokeBtn.addEventListener('click', async () => {
+        revokeBtn.disabled = true;
+        try {
+          await apiFetch(`/files/${encodeURIComponent(fileId)}/share/revoke`, { method: 'POST', body: {} });
+          notify('INFORMATION', 'Link closed', 'New orders are stopped; paid jobs will still print.');
+          await loadShareState();
+        } catch (err) {
+          notify('ERROR', 'Revoke failed', err.message);
+        } finally {
+          revokeBtn.disabled = false;
+        }
+      });
+
+      copyBtn.addEventListener('click', async () => {
+        if (!currentShareUrl) return;
+        await navigator.clipboard?.writeText(currentShareUrl).catch(() => {});
+        notify('SUCCESS', 'Copied', 'Share link copied to clipboard.');
+      });
+
+      document.getElementById('share-refresh-btn').addEventListener('click', loadShareState);
+      await loadShareState();
+    }
+  </script>
+</body>
+</html>

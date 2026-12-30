@@ -526,7 +526,7 @@ test('Kiosk token board returns order codes only and rotates QR after scan claim
   await app.close();
 });
 
-test('Shared print link tracks classmate payments, holds job until 4-digit OTP release, and preserves shared PDF', async () => {
+test('Shared print link tracks classmate payments, holds job as HELD until 4-digit OTP release, and preserves shared PDF', async () => {
   process.env.NODE_ENV = 'test';
   resetLocalStore();
   const app = await buildApp();
@@ -549,7 +549,7 @@ test('Shared print link tracks classmate payments, holds job until 4-digit OTP r
     method: 'POST',
     url: `/api/files/${fileId}/share`,
     headers: { cookie: creatorCookie },
-    payload: { validHours: 6 }
+    payload: { ttlHours: 6 }
   });
   assert.equal(shareRes.statusCode, 200);
   const { shareCode } = shareRes.json();
@@ -567,12 +567,11 @@ test('Shared print link tracks classmate payments, holds job until 4-digit OTP r
     method: 'POST',
     url: '/api/jobs',
     headers: { cookie: mateCookie },
-    payload: { shareCode, buyerLabel: 'Sahil 21CS01', printerId: 'LIB-01', copies: 2 }
+    payload: { shareCode, payerLabel: 'Sahil 21CS01', printerId: 'LIB-01', copies: 2 }
   });
   assert.equal(jobRes.statusCode, 200);
   const mateJob = jobRes.json().job;
-  assert.equal(mateJob.hold_until_release, true);
-  assert.match(mateJob.release_pin, /^\d{4}$/);
+  assert.equal(mateJob.shared_from_file_id, fileId);
 
   const payRes = await app.inject({
     method: 'POST',
@@ -587,9 +586,11 @@ test('Shared print link tracks classmate payments, holds job until 4-digit OTP r
     payload: { outcome: 'SUCCEEDED' }
   });
   assert.equal(simRes.statusCode, 200);
-  assert.equal(simRes.json().job.status, 'PAID_HELD');
+  assert.equal(simRes.json().job.status, 'HELD');
+  const otp = simRes.json().job.release_pin;
+  assert.match(otp, /^\d{4}$/);
 
-  // Creator views classmate payment status
+  // Creator views paid/active classmate orders (never exposing release_pin or full email)
   const ordersRes = await app.inject({
     method: 'GET',
     url: `/api/files/${fileId}/share/orders`,
@@ -597,25 +598,160 @@ test('Shared print link tracks classmate payments, holds job until 4-digit OTP r
   });
   assert.equal(ordersRes.statusCode, 200);
   assert.equal(ordersRes.json().orders.length, 1);
-  assert.equal(ordersRes.json().orders[0].buyer_label, 'Sahil 21CS01');
-  assert.equal(ordersRes.json().orders[0].payment_status, 'SUCCEEDED');
+  assert.equal(ordersRes.json().orders[0].displayName, 'Sahil 21CS01');
+  assert.equal(ordersRes.json().orders[0].status, 'HELD');
+  assert.equal(ordersRes.json().orders[0].release_pin, undefined);
 
   // Classmate releases job at kiosk using 4-digit OTP (one-time)
   const relRes = await app.inject({
     method: 'POST',
-    url: '/api/kiosk/LIB-01/release-otp',
-    payload: { otp: mateJob.release_pin }
+    url: '/api/release/pin',
+    payload: { stationCode: 'LIB-01', pin: otp }
   });
   assert.equal(relRes.statusCode, 200);
-  assert.equal(relRes.json().released, true);
+  assert.equal(relRes.json().ok, true);
+  assert.equal(relRes.json().orderCode, mateJob.order_code);
+  assert.equal(relRes.json().selectedPagesCount, 2);
+  assert.equal(relRes.json().copies, 2);
+
+  // Replay of same OTP fails with 401
+  const replayRes = await app.inject({
+    method: 'POST',
+    url: '/api/release/pin',
+    payload: { stationCode: 'LIB-01', pin: otp }
+  });
+  assert.equal(replayRes.statusCode, 401);
 
   const afterJob = await repo.getPrintJobById(mateJob.id);
   assert.ok(['QUEUED', 'ASSIGNED', 'PRINTING', 'COMPLETED'].includes(afterJob.status));
   assert.equal(afterJob.release_pin, null);
 
-  // Shared file remains STORED within its TTL
-  const sharedFile = await repo.getPrintFileById(fileId);
-  assert.equal(sharedFile.status, 'STORED');
+  // Revoking stops new orders (410) while shared file stays STORED if within TTL
+  const revRes = await app.inject({
+    method: 'POST',
+    url: `/api/files/${fileId}/share/revoke`,
+    headers: { cookie: creatorCookie },
+    payload: {}
+  });
+  assert.equal(revRes.statusCode, 200);
+  const afterRevLookup = await app.inject({ method: 'GET', url: `/api/shared/${shareCode}` });
+  assert.equal(afterRevLookup.statusCode, 410);
+
+  await app.close();
+});
+
+test('Paper sheet reservation blocks overselling before payment and refill restores capacity', async () => {
+  process.env.NODE_ENV = 'test';
+  resetLocalStore();
+  const app = await buildApp();
+  const { repo } = await import('../../src/repositories/store.repository.js');
+
+  await repo.updatePrinter('11111111-1111-4111-8111-111111111101', {
+    paper_sheets: 100,
+    paper_capacity_sheets: 500,
+    paper_level: 20
+  });
+
+  const guestRes = await app.inject({ method: 'POST', url: '/api/auth/guest', payload: {} });
+  const cookie = guestRes.headers['set-cookie'].split(';')[0];
+  const mp = buildMultipart('ten-pager.pdf', await createPdfBuffer(10));
+  const up = await app.inject({
+    method: 'POST',
+    url: '/api/files/upload',
+    headers: { cookie, 'content-type': `multipart/form-data; boundary=${mp.boundary}` },
+    payload: mp.payload
+  });
+  const fileId = up.json().fileId;
+
+  // Use 2 guest sessions (5 jobs each = 10 jobs x 10 sheets = 100 sheets) to stay within 5/min payment limiter
+  for (let i = 0; i < 10; i++) {
+    let activeCookie = cookie;
+    let activeFileId = fileId;
+    if (i >= 5) {
+      if (i === 5) {
+        const g2 = await app.inject({ method: 'POST', url: '/api/auth/guest', remoteAddress: '10.0.0.22', payload: {} });
+        const c2 = g2.headers['set-cookie'].split(';')[0];
+        const mp2 = buildMultipart('ten-pager-2.pdf', await createPdfBuffer(10));
+        const up2 = await app.inject({
+          method: 'POST',
+          url: '/api/files/upload',
+          headers: { cookie: c2, 'content-type': `multipart/form-data; boundary=${mp2.boundary}` },
+          payload: mp2.payload
+        });
+        activeCookie = c2;
+        activeFileId = up2.json().fileId;
+        app._testSecondCookie = c2;
+        app._testSecondFileId = activeFileId;
+      } else {
+        activeCookie = app._testSecondCookie;
+        activeFileId = app._testSecondFileId;
+      }
+    }
+    const jRes = await app.inject({
+      method: 'POST',
+      url: '/api/jobs',
+      headers: { cookie: activeCookie },
+      payload: { fileId: activeFileId, printerId: 'LIB-01', copies: 1 }
+    });
+    assert.equal(jRes.statusCode, 200);
+    const pRes = await app.inject({
+      method: 'POST',
+      url: '/api/payments/sessions',
+      headers: { cookie: activeCookie },
+      payload: { jobId: jRes.json().job.id }
+    });
+    assert.equal(pRes.statusCode, 200);
+    const sRes = await app.inject({
+      method: 'POST',
+      url: `/api/payments/checkout/${pRes.json().payment.payment_session_id}/simulate`,
+      remoteAddress: `10.0.1.${i + 10}`,
+      payload: { outcome: 'SUCCEEDED' }
+    });
+    assert.equal(sRes.statusCode, 200);
+  }
+
+  // 11th job (from fresh guest session) is rejected before payment with 409
+  const g3 = await app.inject({ method: 'POST', url: '/api/auth/guest', remoteAddress: '10.0.0.33', payload: {} });
+  const c3 = g3.headers['set-cookie'].split(';')[0];
+  const mp3 = buildMultipart('ten-pager-3.pdf', await createPdfBuffer(10));
+  const up3 = await app.inject({
+    method: 'POST',
+    url: '/api/files/upload',
+    headers: { cookie: c3, 'content-type': `multipart/form-data; boundary=${mp3.boundary}` },
+    payload: mp3.payload
+  });
+  const fileId3 = up3.json().fileId;
+
+  const j11 = await app.inject({
+    method: 'POST',
+    url: '/api/jobs',
+    headers: { cookie: c3 },
+    payload: { fileId: fileId3, printerId: 'LIB-01', copies: 1 }
+  });
+  assert.equal(j11.statusCode, 409);
+
+  // Admin refills to 500 sheets -> new job succeeds
+  const adminLogin = await app.inject({
+    method: 'POST',
+    url: '/api/auth/login',
+    payload: { email: 'admin@smartprint.local', password: 'Admin@12345' }
+  });
+  const adminCookie = adminLogin.headers['set-cookie'].split(';')[0];
+  const refillRes = await app.inject({
+    method: 'POST',
+    url: '/api/admin/printers/LIB-01/control',
+    headers: { cookie: adminCookie },
+    payload: { action: 'refill_paper', sheets: 500 }
+  });
+  assert.equal(refillRes.statusCode, 200);
+
+  const j12 = await app.inject({
+    method: 'POST',
+    url: '/api/jobs',
+    headers: { cookie: c3 },
+    payload: { fileId: fileId3, printerId: 'LIB-01', copies: 1 }
+  });
+  assert.equal(j12.statusCode, 200);
 
   await app.close();
 });

@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Release Print with OTP — printora.</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/icons/favicon.svg" />
+  <link rel="stylesheet" href="/css/app.bundle.css" />
+  <style>
+    .otp-pad-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      max-width: 280px;
+      width: 100%;
+      margin: 0 auto;
+    }
+    .otp-key {
+      min-height: 54px;
+      border-radius: 16px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 1.25rem;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .otp-key:active { transform: scale(0.96); }
+    .otp-dots {
+      display: flex;
+      justify-content: center;
+      gap: 12px;
+      margin: 8px 0;
+    }
+    .otp-digit-box {
+      width: 52px;
+      height: 58px;
+      border-radius: 14px;
+      border: 2px solid var(--border);
+      background: var(--surface);
+      display: grid;
+      place-items: center;
+      font-size: 1.65rem;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+    }
+    .otp-digit-box.filled {
+      border-color: var(--primary);
+      background: var(--primary-soft, #FFF0E6);
+    }
+  </style>
+</head>
+<body>
+  <main class="mobile-shell page-enter stack-lg" style="justify-content:center;min-height:100vh;">
+    <header class="app-header">
+      <div class="app-header-left">
+        <a href="/index.html" class="back-btn" aria-label="Back to Home">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+        </a>
+        <div>
+          <h1 class="large-title" style="font-size:1.45rem;">Release Held Print</h1>
+          <p id="release-station-label" style="font-size:0.84rem;color:var(--text-secondary);">Enter your 4-digit Pickup OTP</p>
+        </div>
+      </div>
+      <select id="release-station-select" class="select-compact" aria-label="Select Station"></select>
+    </header>
+
+    <section class="card stack-md" style="text-align:center;">
+      <div class="otp-dots" aria-live="polite" aria-label="4-digit OTP entry">
+        <div class="otp-digit-box" data-slot="0"></div>
+        <div class="otp-digit-box" data-slot="1"></div>
+        <div class="otp-digit-box" data-slot="2"></div>
+        <div class="otp-digit-box" data-slot="3"></div>
+      </div>
+
+      <div id="release-feedback" style="min-height:22px;font-size:0.88rem;font-weight:700;"></div>
+
+      <div class="otp-pad-grid">
+        <button type="button" class="otp-key" data-digit="1">1</button>
+        <button type="button" class="otp-key" data-digit="2">2</button>
+        <button type="button" class="otp-key" data-digit="3">3</button>
+        <button type="button" class="otp-key" data-digit="4">4</button>
+        <button type="button" class="otp-key" data-digit="5">5</button>
+        <button type="button" class="otp-key" data-digit="6">6</button>
+        <button type="button" class="otp-key" data-digit="7">7</button>
+        <button type="button" class="otp-key" data-digit="8">8</button>
+        <button type="button" class="otp-key" data-digit="9">9</button>
+        <button type="button" class="otp-key" id="otp-clear-btn" style="font-size:0.9rem;">Clear</button>
+        <button type="button" class="otp-key" data-digit="0">0</button>
+        <button type="button" class="otp-key" id="otp-back-btn" aria-label="Backspace">⌫</button>
+      </div>
+
+      <button id="otp-submit-btn" type="button" class="btn btn-primary btn-block" disabled>Release &amp; Print</button>
+    </section>
+
+    <section id="release-success-card" class="card stack-sm" style="display:none;background:var(--primary-soft,#FFF0E6);border:1.5px solid rgba(242,107,15,0.35);text-align:center;">
+      <strong style="font-size:1.1rem;">Sent to Printer Queue!</strong>
+      <div id="release-success-meta" style="font-size:0.95rem;font-weight:700;"></div>
+    </section>
+  </main>
+
+  <script type="module">
+    import { apiFetch } from '/js/api.js';
+    import { escapeHtml } from '/js/auth.js';
+
+    const params = new URLSearchParams(window.location.search);
+    let stationCode = (params.get('station') || localStorage.getItem('sp_station_code') || 'LIB-01').toUpperCase();
+    const selectEl = document.getElementById('release-station-select');
+    const labelEl = document.getElementById('release-station-label');
+    const feedbackEl = document.getElementById('release-feedback');
+    const submitBtn = document.getElementById('otp-submit-btn');
+    const successCard = document.getElementById('release-success-card');
+    const successMeta = document.getElementById('release-success-meta');
+    let pin = '';
+
+    function renderDigits() {
+      document.querySelectorAll('.otp-digit-box').forEach((box, idx) => {
+        const ch = pin[idx] || '';
+        box.textContent = ch;
+        box.classList.toggle('filled', Boolean(ch));
+      });
+      submitBtn.disabled = pin.length !== 4;
+    }
+
+    async function loadStations() {
+      try {
+        const { printers } = await apiFetch('/printers');
+        if (printers.length && !printers.some((p) => p.station_code === stationCode)) {
+          stationCode = printers[0].station_code;
+        }
+        selectEl.innerHTML = printers.map((p) =>
+          `<option value="${escapeHtml(p.station_code)}" ${p.station_code === stationCode ? 'selected' : ''}>${escapeHtml(p.station_code)}</option>`
+        ).join('');
+        labelEl.textContent = `Station ${stationCode} · Enter 4-digit Pickup OTP`;
+      } catch {}
+    }
+
+    selectEl.addEventListener('change', () => {
+      stationCode = selectEl.value;
+      labelEl.textContent = `Station ${stationCode} · Enter 4-digit Pickup OTP`;
+    });
+
+    async function submitOtp() {
+      if (pin.length !== 4 || submitBtn.disabled) return;
+      submitBtn.disabled = true;
+      feedbackEl.textContent = 'Checking OTP…';
+      feedbackEl.style.color = 'var(--text-secondary)';
+      try {
+        const res = await apiFetch('/release/pin', {
+          method: 'POST',
+          body: { stationCode, pin }
+        });
+        pin = '';
+        renderDigits();
+        feedbackEl.textContent = '';
+        successCard.style.display = 'flex';
+        successMeta.textContent = `Order ${res.orderCode} · ${res.selectedPagesCount} page(s) × ${res.copies} cop${res.copies > 1 ? 'ies' : 'y'} · Queue #${res.queuePosition}`;
+      } catch (err) {
+        feedbackEl.style.color = 'var(--error)';
+        feedbackEl.textContent = err.message || 'Invalid or expired OTP.';
+        pin = '';
+        renderDigits();
+      }
+    }
+
+    document.querySelectorAll('[data-digit]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (pin.length < 4) {
+          pin += btn.dataset.digit;
+          renderDigits();
+        }
+      });
+    });
+    document.getElementById('otp-clear-btn').addEventListener('click', () => { pin = ''; renderDigits(); });
+    document.getElementById('otp-back-btn').addEventListener('click', () => { pin = pin.slice(0, -1); renderDigits(); });
+    submitBtn.addEventListener('click', submitOtp);
+
+    window.addEventListener('keydown', (e) => {
+      if (/^\d$/.test(e.key) && pin.length < 4) {
+        pin += e.key;
+        renderDigits();
+      } else if (e.key === 'Backspace') {
+        pin = pin.slice(0, -1);
+        renderDigits();
+      } else if (e.key === 'Enter' && pin.length === 4) {
+        submitOtp();
+      }
+    });
+
+    await loadStations();
+    renderDigits();
+  </script>
+</body>
+</html>

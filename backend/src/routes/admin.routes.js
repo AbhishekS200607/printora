@@ -278,15 +278,25 @@ export async function adminRoutes(fastify) {
 
   // Printers & Virtual Printer Simulator Controls
   fastify.get('/api/admin/printers', async (request) => {
-    const printers = await repo.listPrinters({ includeDisabled: true });
+    const [printers, reservedMap] = await Promise.all([
+      repo.listPrinters({ includeDisabled: true }),
+      repo.getReservedSheetsMap()
+    ]);
     const proto = request.headers['x-forwarded-proto'] || request.protocol || 'http';
     const host = request.headers['x-forwarded-host'] || request.headers.host;
     const origin = host ? `${proto}://${host}` : env.appOrigin;
     return {
-      printers: printers.map((p) => ({
-        ...p,
-        qr: kioskQrService.getOrCreateStationQr(p.station_code, origin)
-      }))
+      printers: printers.map((p) => {
+        const paperSheets = Number(p.paper_sheets ?? 500);
+        const reserved = reservedMap.get(p.id) || 0;
+        return {
+          ...p,
+          paperSheets,
+          paperCapacitySheets: Number(p.paper_capacity_sheets ?? 500),
+          availableSheets: Math.max(0, paperSheets - reserved),
+          qr: kioskQrService.getOrCreateStationQr(p.station_code, origin)
+        };
+      })
     };
   });
 
@@ -295,7 +305,7 @@ export async function adminRoutes(fastify) {
     const printer = await repo.getPrinterByIdOrCode(request.params.printerId);
     if (!printer) throw Errors.notFound('Printer');
 
-    const { action } = request.body || {};
+    const { action, sheets } = request.body || {};
     let updated = printer;
 
     if (action === 'set_online') {
@@ -303,7 +313,16 @@ export async function adminRoutes(fastify) {
     } else if (action === 'set_offline') {
       updated = await repo.updatePrinter(printer.id, { status: 'offline', status_message: 'Taken offline by admin' });
     } else if (action === 'refill_paper') {
-      updated = await repo.updatePrinter(printer.id, { paper_level: 100, status: 'online', status_message: 'Paper refilled' });
+      const cap = Math.max(1, Number(printer.paper_capacity_sheets ?? 500));
+      const targetSheets = sheets !== undefined && Number(sheets) > 0 ? Math.round(Number(sheets)) : cap;
+      const nextCap = Math.max(cap, targetSheets);
+      updated = await repo.updatePrinter(printer.id, {
+        paper_sheets: targetSheets,
+        paper_capacity_sheets: nextCap,
+        paper_level: Math.min(100, Math.round((targetSheets / nextCap) * 100)),
+        status: 'online',
+        status_message: 'Paper refilled'
+      });
     } else if (action === 'clear_jam') {
       updated = await repo.updatePrinter(printer.id, { status: 'online', status_message: 'Jam cleared; ready', active_lease_job_id: null });
     } else if (['paper_empty', 'paper_jam', 'connection_failure'].includes(action)) {
@@ -397,6 +416,7 @@ export async function adminRoutes(fastify) {
       color_mode: printer.capabilities?.supports_color ? 'color' : 'bw',
       paper_size: 'A4',
       duplex: false,
+      sheets_needed: 1,
       unit_price_paise: 0,
       total_amount_paise: 0
     });

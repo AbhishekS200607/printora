@@ -7,8 +7,8 @@ import { paymentReconciliationService } from '../payments/reconciliation.service
 const VALID_TRANSITIONS = {
   DRAFT: ['VALIDATED', 'CANCELLED', 'EXPIRED'],
   VALIDATED: ['AWAITING_PAYMENT', 'CANCELLED', 'EXPIRED'],
-  AWAITING_PAYMENT: ['QUEUED', 'PAID_HELD', 'CANCELLED', 'EXPIRED', 'REVIEW_REQUIRED'],
-  PAID_HELD: ['QUEUED', 'CANCELLED', 'REVIEW_REQUIRED'],
+  AWAITING_PAYMENT: ['HELD', 'QUEUED', 'CANCELLED', 'EXPIRED', 'REVIEW_REQUIRED'],
+  HELD: ['QUEUED', 'CANCELLED', 'EXPIRED'],
   QUEUED: ['ASSIGNED', 'CANCELLED', 'EXPIRED'],
   ASSIGNED: ['PRINTING', 'QUEUED', 'FAILED', 'REVIEW_REQUIRED'],
   PRINTING: ['COMPLETED', 'FAILED', 'REVIEW_REQUIRED'],
@@ -60,11 +60,27 @@ export const queueService = {
     if (!existing) throw Errors.notFound('Print job');
     const now = new Date().toISOString();
 
-    if (existing.hold_until_release && !existing.released_at) {
-      return this.transitionState(jobId, 'PAID_HELD', {
+    if (existing.shared_from_file_id && !existing.released_at) {
+      let pin = existing.release_pin;
+      if (!pin) {
+        for (let i = 0; i < 25; i++) {
+          const candidate = String(Math.floor(1000 + Math.random() * 9000));
+          const clash = await repo.findHeldJobByOtp(existing.printer_id, candidate);
+          if (!clash) {
+            pin = candidate;
+            break;
+          }
+        }
+      }
+      const heldExpiresAt = new Date(Date.now() + 24 * 3600 * 1000).toISOString();
+      return this.transitionState(jobId, 'HELD', {
         actorType: 'payment',
         actorId: paymentSessionId,
-        message: 'Payment confirmed; held until OTP or station QR release'
+        message: 'Payment confirmed; held until 4-digit OTP or station QR release',
+        extraUpdates: {
+          release_pin: pin,
+          held_expires_at: heldExpiresAt
+        }
       });
     }
 
@@ -125,14 +141,14 @@ export const queueService = {
       await paymentReconciliationService.recalculateFifoQueue();
     }
 
-    // Clean up ephemeral PDF immediately unless it is an active shared print file within its TTL
+    // Clean up ephemeral PDF unless it is an active shared print file or has active shared jobs
     const file = await repo.getPrintFileByJobId(job.id);
-    const keepSharedFile = Boolean(
-      file?.share_code && file?.delete_after && new Date(file.delete_after).getTime() > Date.now()
-    );
-    if (file && file.status === 'STORED' && !keepSharedFile) {
-      await storageService.deleteTempPdf(file.storage_path).catch(() => {});
-      await repo.updatePrintFile(file.id, { status: 'DELETED', deleted_at: new Date().toISOString() });
+    if (file && file.status === 'STORED') {
+      const keepShared = await repo.shouldKeepSharedFile(file);
+      if (!keepShared) {
+        await storageService.deleteTempPdf(file.storage_path).catch(() => {});
+        await repo.updatePrintFile(file.id, { status: 'DELETED', deleted_at: new Date().toISOString() });
+      }
     }
 
     await this.recalculateQueuePositions(job.printer_id);
@@ -142,7 +158,7 @@ export const queueService = {
   async releaseHeldJob(jobId, { actorType = 'user', actorId = null, method = 'otp' } = {}) {
     const job = await repo.getPrintJobById(jobId);
     if (!job) throw Errors.notFound('Print job');
-    if (job.status !== 'PAID_HELD') {
+    if (job.status !== 'HELD') {
       throw Errors.conflict(`Job is ${job.status} and does not require release.`);
     }
     const now = new Date().toISOString();

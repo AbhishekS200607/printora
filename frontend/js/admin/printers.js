@@ -22,7 +22,7 @@ export async function initAdminPrinters() {
           <div class="row-between" style="flex-wrap:wrap;">
             <div>
               <strong>${escapeHtml(p.station_code)} — ${escapeHtml(p.name)}</strong>
-              <div style="font-size:0.875rem;color:var(--text-secondary);">${escapeHtml(p.location)} • Paper: ${p.paper_level}% • Toner: ${p.toner_level}%</div>
+              <div style="font-size:0.875rem;color:var(--text-secondary);">${escapeHtml(p.location)} • Paper: ${p.paper_level}% (${p.availableSheets ?? p.paperSheets ?? 500} / ${p.paperCapacitySheets ?? p.paper_capacity_sheets ?? 500} sheets avail) • Toner: ${p.toner_level}%</div>
             </div>
             <span class="badge ${statusBadgeClass(p.status)}">${escapeHtml(p.status.toUpperCase())}</span>
           </div>
@@ -35,7 +35,7 @@ export async function initAdminPrinters() {
               <div class="row-wrap">
                 <button class="btn btn-secondary" data-pid="${p.id}" data-act="set_online">Set Online</button>
                 <button class="btn btn-secondary" data-pid="${p.id}" data-act="set_offline">Set Offline</button>
-                <button class="btn btn-secondary" data-pid="${p.id}" data-act="refill_paper">Refill Paper</button>
+                <button class="btn btn-secondary" data-pid="${p.id}" data-act="refill_paper" data-cap="${p.paperCapacitySheets ?? 500}">Refill Paper</button>
                 <button class="btn btn-secondary" data-pid="${p.id}" data-act="clear_jam">Clear Jam</button>
                 <button class="btn btn-danger" data-pid="${p.id}" data-act="paper_jam">Inject Jam</button>
                 <button class="btn btn-danger" data-pid="${p.id}" data-act="paper_empty">Inject Paper Empty</button>
@@ -83,9 +83,17 @@ export async function initAdminPrinters() {
 
     listEl.querySelectorAll('[data-act]').forEach((btn) => {
       btn.addEventListener('click', async () => {
+        const body = { action: btn.dataset.act };
+        if (btn.dataset.act === 'refill_paper') {
+          const cap = btn.dataset.cap || '500';
+          const entered = window.prompt('Enter paper sheet count after refill:', cap);
+          if (entered === null) return;
+          const num = Number(entered);
+          if (Number.isFinite(num) && num > 0) body.sheets = Math.round(num);
+        }
         await apiFetch(`/admin/printers/${btn.dataset.pid}/control`, {
           method: 'POST',
-          body: { action: btn.dataset.act }
+          body
         });
         notify('SUCCESS', 'Printer updated', `Action "${btn.dataset.act}" applied.`);
         await loadPrinters();

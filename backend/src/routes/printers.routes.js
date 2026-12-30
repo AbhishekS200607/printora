@@ -27,12 +27,22 @@ export async function printersRoutes(fastify) {
   // Public: list enabled printers with capabilities and queue length (single-query, no N+1)
   fastify.get('/api/printers', async (_request, reply) => {
     reply.header('Cache-Control', 'public, max-age=3, stale-while-revalidate=10');
-    const [printers, queueCounts] = await Promise.all([
+    const [printers, queueCounts, reservedMap] = await Promise.all([
       repo.listPrinters({ includeDisabled: false }),
-      repo.getAllQueueCountsByPrinter()
+      repo.getAllQueueCountsByPrinter(),
+      repo.getReservedSheetsMap()
     ]);
     return {
-      printers: printers.map((p) => ({ ...p, queueLength: queueCounts.get(p.id) || 0 }))
+      printers: printers.map((p) => {
+        const paperSheets = Number(p.paper_sheets ?? 500);
+        const reserved = reservedMap.get(p.id) || 0;
+        return {
+          ...p,
+          queueLength: queueCounts.get(p.id) || 0,
+          paperSheets,
+          availableSheets: Math.max(0, paperSheets - reserved)
+        };
+      })
     };
   });
 
@@ -42,8 +52,19 @@ export async function printersRoutes(fastify) {
     if (!printer || !printer.is_enabled) {
       throw Errors.notFound('Printer station');
     }
-    const queued = await repo.getQueuedJobsForPrinter(printer.id);
-    return { printer: { ...printer, queueLength: queued.length } };
+    const [queued, reserved] = await Promise.all([
+      repo.getQueuedJobsForPrinter(printer.id),
+      repo.getReservedSheetsForPrinter(printer.id)
+    ]);
+    const paperSheets = Number(printer.paper_sheets ?? 500);
+    return {
+      printer: {
+        ...printer,
+        queueLength: queued.length,
+        paperSheets,
+        availableSheets: Math.max(0, paperSheets - reserved)
+      }
+    };
   });
 
   // Public: active pricing rules & system limits (parallel fetch)
@@ -139,6 +160,7 @@ export async function printersRoutes(fastify) {
     }
 
     if (status === 'COMPLETED') {
+      const wasCompleted = job.status === 'COMPLETED';
       const updated = await queueService.transitionState(job.id, 'COMPLETED', {
         actorType: 'printer_agent',
         actorId: printer.id,
@@ -155,13 +177,17 @@ export async function printersRoutes(fastify) {
         status: 'online',
         status_message: 'Ready to print'
       });
+      if (!wasCompleted) {
+        const sheetsUsed = Number(job.sheets_needed || job.selected_pages_count * job.copies || 1);
+        await repo.decrementPrinterPaperSheets(printer.id, sheetsUsed);
+      }
       const file = await repo.getPrintFileByJobId(job.id);
-      const keepSharedFile = Boolean(
-        file?.share_code && file?.delete_after && new Date(file.delete_after).getTime() > Date.now()
-      );
-      if (file && file.status === 'STORED' && !keepSharedFile) {
-        await storageService.deleteTempPdf(file.storage_path).catch(() => {});
-        await repo.updatePrintFile(file.id, { status: 'DELETED', deleted_at: new Date().toISOString() });
+      if (file && file.status === 'STORED') {
+        const keepShared = await repo.shouldKeepSharedFile(file);
+        if (!keepShared) {
+          await storageService.deleteTempPdf(file.storage_path).catch(() => {});
+          await repo.updatePrintFile(file.id, { status: 'DELETED', deleted_at: new Date().toISOString() });
+        }
       }
       await queueService.recalculateQueuePositions(printer.id);
       kioskQrService.rotateStationQr(printer.station_code, 'job_completed');

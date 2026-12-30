@@ -68,6 +68,19 @@ export function validateCapabilities(capabilities, options) {
   }
 }
 
+export function calculateSheetsNeeded({
+  selectedPagesCount,
+  pagesPerSheet = 1,
+  duplex = false,
+  copies = 1
+}) {
+  const pages = Math.max(0, Number(selectedPagesCount || 0));
+  const nUp = [1, 2, 4].includes(Number(pagesPerSheet)) ? Number(pagesPerSheet) : 1;
+  const layoutPages = Math.ceil(pages / nUp);
+  const sheetsPerCopy = duplex ? Math.ceil(layoutPages / 2) : layoutPages;
+  return sheetsPerCopy * Math.max(1, Number(copies || 1));
+}
+
 /**
  * Calculates deterministic integer paise pricing on the backend.
  * Supports N-up sheet billing (pagesPerSheet: 1 | 2 | 4) and Smart Color Split (colorMode: 'auto').
