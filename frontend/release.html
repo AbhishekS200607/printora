@@ -65,7 +65,21 @@
       <select id="release-station-select" class="select-compact" aria-label="Select Station"></select>
     </header>
 
-    <section class="card stack-md" style="text-align:center;">
+    <section id="release-success-card" class="card stack-md" style="display:none;background:var(--primary-soft,#FFF0E6);border:1.5px solid rgba(242,107,15,0.35);text-align:center;" role="status" aria-live="polite">
+      <svg class="success-check" style="margin:0 auto;" viewBox="0 0 64 64" aria-hidden="true">
+        <circle cx="32" cy="32" r="28"></circle>
+        <path d="M20 33 L29 42 L45 24"></path>
+      </svg>
+      <strong style="font-size:1.25rem;font-weight:800;">Print Started!</strong>
+      <div id="release-success-meta" style="font-size:0.95rem;font-weight:700;"></div>
+      <p id="release-success-sub" style="font-size:0.86rem;color:var(--text-secondary);">Collect your pages from the printer tray.</p>
+      <div class="row-wrap" style="justify-content:center;gap:8px;">
+        <a id="release-status-link" href="/index.html" class="btn btn-primary">Track Live Status</a>
+        <button id="release-another-btn" type="button" class="btn btn-secondary">Enter Another PIN</button>
+      </div>
+    </section>
+
+    <section id="release-keypad-card" class="card stack-md" style="text-align:center;">
       <div class="otp-dots" aria-live="polite" aria-label="4-digit OTP entry">
         <div class="otp-digit-box" data-slot="0"></div>
         <div class="otp-digit-box" data-slot="1"></div>
@@ -92,16 +106,12 @@
 
       <button id="otp-submit-btn" type="button" class="btn btn-primary btn-block" disabled>Release &amp; Print</button>
     </section>
-
-    <section id="release-success-card" class="card stack-sm" style="display:none;background:var(--primary-soft,#FFF0E6);border:1.5px solid rgba(242,107,15,0.35);text-align:center;">
-      <strong style="font-size:1.1rem;">Sent to Printer Queue!</strong>
-      <div id="release-success-meta" style="font-size:0.95rem;font-weight:700;"></div>
-    </section>
   </main>
 
   <script type="module">
     import { apiFetch } from '/js/api.js';
     import { escapeHtml } from '/js/auth.js';
+    import { notify } from '/js/notifications.js';
 
     const params = new URLSearchParams(window.location.search);
     let stationCode = (params.get('station') || localStorage.getItem('sp_station_code') || 'LIB-01').toUpperCase();
@@ -109,8 +119,11 @@
     const labelEl = document.getElementById('release-station-label');
     const feedbackEl = document.getElementById('release-feedback');
     const submitBtn = document.getElementById('otp-submit-btn');
+    const keypadCard = document.getElementById('release-keypad-card');
     const successCard = document.getElementById('release-success-card');
     const successMeta = document.getElementById('release-success-meta');
+    const successSub = document.getElementById('release-success-sub');
+    const statusLink = document.getElementById('release-status-link');
     let pin = '';
 
     function renderDigits() {
@@ -153,8 +166,13 @@
         pin = '';
         renderDigits();
         feedbackEl.textContent = '';
+        const metaText = `Order ${res.orderCode} · ${res.selectedPagesCount} page(s) × ${res.copies} cop${res.copies > 1 ? 'ies' : 'y'} · Queue #${res.queuePosition}`;
+        successMeta.textContent = metaText;
+        if (successSub) successSub.textContent = `Printing at ${stationCode}. Collect your pages from the printer tray.`;
+        if (statusLink) statusLink.href = res.jobId ? `/status.html?jobId=${encodeURIComponent(res.jobId)}` : '/index.html';
+        if (keypadCard) keypadCard.style.display = 'none';
         successCard.style.display = 'flex';
-        successMeta.textContent = `Order ${res.orderCode} · ${res.selectedPagesCount} page(s) × ${res.copies} cop${res.copies > 1 ? 'ies' : 'y'} · Queue #${res.queuePosition}`;
+        notify('SUCCESS', 'Print Started!', metaText);
       } catch (err) {
         feedbackEl.style.color = 'var(--error)';
         feedbackEl.textContent = err.message || 'Invalid or expired OTP.';
@@ -173,6 +191,13 @@
     });
     document.getElementById('otp-clear-btn').addEventListener('click', () => { pin = ''; renderDigits(); });
     document.getElementById('otp-back-btn').addEventListener('click', () => { pin = pin.slice(0, -1); renderDigits(); });
+    document.getElementById('release-another-btn')?.addEventListener('click', () => {
+      successCard.style.display = 'none';
+      if (keypadCard) keypadCard.style.display = 'flex';
+      feedbackEl.textContent = '';
+      pin = '';
+      renderDigits();
+    });
     submitBtn.addEventListener('click', submitOtp);
 
     window.addEventListener('keydown', (e) => {

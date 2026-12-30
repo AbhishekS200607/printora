@@ -419,6 +419,7 @@ export async function jobsRoutes(fastify) {
     }
     return {
       ok: true,
+      jobId: updated.id,
       orderCode: updated.order_code,
       selectedPagesCount: updated.selected_pages_count,
       copies: updated.copies,
