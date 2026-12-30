@@ -10,6 +10,7 @@ export const env = {
   nodeEnv: process.env.NODE_ENV || 'development',
   port: Number(process.env.X_ZOHO_CATALYST_LISTEN_PORT || process.env.PORT || 3000),
   host: process.env.HOST || '0.0.0.0',
+  trustProxyHops: Math.max(0, Number(process.env.TRUST_PROXY_HOPS ?? 1)),
   appOrigin: process.env.APP_ORIGIN || 'http://localhost:3000',
   localDevMode: process.env.NODE_ENV === 'test' || Boolean(process.env.NODE_TEST_CONTEXT) || process.env.LOCAL_DEV_MODE === 'true' || !process.env.SUPABASE_URL || process.env.SUPABASE_URL.includes('your-project'),
 

@@ -358,3 +358,24 @@ test('Cleanup never deletes PDFs for paid, queued, assigned, printing, or review
     assert.equal((await repo.getPrintFileById(id)).status, 'STORED');
   }
 });
+
+test('Spoofed X-Forwarded-For headers cannot reset login rate limits', async () => {
+  process.env.NODE_ENV = 'test';
+  resetLocalStore();
+  const app = await buildApp();
+
+  let lastRes;
+  for (let i = 0; i < 6; i++) {
+    lastRes = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      remoteAddress: '10.0.0.5',
+      headers: { 'x-forwarded-for': `203.0.113.${i + 10}` },
+      payload: { email: 'student@smartprint.local', password: 'WrongPassword123' }
+    });
+  }
+  assert.equal(lastRes.statusCode, 429);
+  assert.ok(lastRes.headers['retry-after']);
+
+  await app.close();
+});

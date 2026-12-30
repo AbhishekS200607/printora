@@ -24,7 +24,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export async function buildApp({ logger = false } = {}) {
   const app = Fastify({
     logger,
-    trustProxy: true
+    trustProxy: env.trustProxyHops > 0 ? env.trustProxyHops : false
   });
 
   // Allow empty JSON bodies (e.g., Catalyst gateway may add Content-Type: application/json on bodyless POSTs)

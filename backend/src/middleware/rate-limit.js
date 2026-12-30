@@ -44,6 +44,21 @@ export function createRateLimiter({ name, limit, windowSeconds, keyType = 'ip', 
       };
     } else {
       result = await repo.consumeRateLimit(bucketKey, limit, windowSeconds);
+      if (keyType === 'account_ip') {
+        const email = String(request.body?.email || '').trim().toLowerCase();
+        if (email) {
+          const acctResult = await repo.consumeRateLimit(
+            `rl:${name}:acct:${sha256(email).slice(0, 16)}`,
+            limit,
+            windowSeconds
+          );
+          if (!acctResult.allowed) {
+            result = acctResult;
+          } else {
+            result.remaining = Math.min(result.remaining, acctResult.remaining);
+          }
+        }
+      }
     }
 
     reply.header('X-RateLimit-Limit', String(limit));
