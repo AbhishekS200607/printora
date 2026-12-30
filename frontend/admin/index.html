@@ -81,6 +81,19 @@
 
             <div>
               <div class="admin-card-header" style="margin-bottom:10px;">
+                <h2 class="admin-card-title">Revenue &amp; Usage Analytics</h2>
+                <div class="analytics-toggle-group" role="group" aria-label="Revenue period">
+                  <button type="button" class="analytics-toggle-btn is-active" data-rev-period="daily">Daily (7d)</button>
+                  <button type="button" class="analytics-toggle-btn" data-rev-period="weekly">Weekly (4w)</button>
+                </div>
+              </div>
+              <div id="admin-analytics-grid" class="analytics-grid">
+                <div class="admin-state-box">Loading analytics…</div>
+              </div>
+            </div>
+
+            <div>
+              <div class="admin-card-header" style="margin-bottom:10px;">
                 <h2 class="admin-card-title">Recent &amp; Queued Jobs</h2>
                 <a href="/admin/jobs.html" style="font-size:0.84rem;font-weight:700;color:#F26B0F;">View all</a>
               </div>

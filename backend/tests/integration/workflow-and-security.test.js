@@ -496,5 +496,19 @@ test('Kiosk token board returns order codes only and rotates QR after scan claim
   const tokens = new Set(plist.map((p) => p.qr?.kioskToken).filter(Boolean));
   assert.equal(tokens.size, plist.length);
 
+  // Admin stats returns revenue & usage analytics
+  const statsRes = await app.inject({
+    method: 'GET',
+    url: '/api/admin/stats',
+    headers: { cookie: adminCookie }
+  });
+  assert.equal(statsRes.statusCode, 200);
+  const analytics = statsRes.json().analytics;
+  assert.equal(analytics.dailyRevenue.length, 7);
+  assert.equal(analytics.weeklyRevenue.length, 4);
+  assert.ok(Array.isArray(analytics.busiestStations) && analytics.busiestStations.length >= 1);
+  assert.ok('bwPages' in analytics.colorSplit && 'colorPages' in analytics.colorSplit);
+  assert.ok(Array.isArray(analytics.supplyUsage) && analytics.supplyUsage.length >= 1);
+
   await app.close();
 });

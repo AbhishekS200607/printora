@@ -48,6 +48,107 @@ export async function adminRoutes(fastify) {
         level: (Number(p.paper_level) < 10 || Number(p.toner_level) < 10) ? 'critical' : 'warning'
       }));
 
+    const dayKey = (iso) => {
+      const d = new Date(iso);
+      return Number.isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10);
+    };
+    const now = new Date();
+    const dailyMap = new Map();
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - i));
+      const key = d.toISOString().slice(0, 10);
+      const label = d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+      dailyMap.set(key, { date: key, label, revenuePaise: 0, jobsCount: 0 });
+    }
+
+    const weeklyBuckets = [];
+    for (let w = 3; w >= 0; w--) {
+      const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - w * 7 + 1));
+      const start = new Date(end.getTime() - 7 * 86400 * 1000);
+      const label = w === 0 ? 'This wk' : `${w}w ago`;
+      weeklyBuckets.push({ label, startMs: start.getTime(), endMs: end.getTime(), revenuePaise: 0, jobsCount: 0 });
+    }
+
+    const jobById = new Map(jobs.map((j) => [j.id, j]));
+    const stationStats = new Map(
+      printers.map((p) => [
+        p.id,
+        { stationCode: p.station_code, name: p.name, jobsCount: 0, pagesCount: 0, revenuePaise: 0 }
+      ])
+    );
+
+    let bwJobs = 0;
+    let colorJobs = 0;
+    let autoJobs = 0;
+    let bwPages = 0;
+    let colorPages = 0;
+
+    for (const j of jobs) {
+      const k = dayKey(j.created_at);
+      if (k && dailyMap.has(k)) dailyMap.get(k).jobsCount += 1;
+      const tMs = new Date(j.created_at).getTime();
+      for (const wb of weeklyBuckets) {
+        if (tMs >= wb.startMs && tMs < wb.endMs) {
+          wb.jobsCount += 1;
+          break;
+        }
+      }
+
+      const copies = Number(j.copies || 1);
+      const pages = Number(j.selected_pages_count || 0) * copies;
+      const st = stationStats.get(j.printer_id);
+      if (st) {
+        st.jobsCount += 1;
+        st.pagesCount += pages;
+      }
+
+      if (j.color_mode === 'color') {
+        colorJobs += 1;
+        colorPages += pages;
+      } else if (j.color_mode === 'auto') {
+        autoJobs += 1;
+        colorPages += Number(j.color_pages_count || 0) * copies;
+        bwPages += Number(j.bw_pages_count || 0) * copies;
+      } else {
+        bwJobs += 1;
+        bwPages += pages;
+      }
+    }
+
+    for (const p of payments) {
+      if (p.status !== 'SUCCEEDED') continue;
+      const amt = Number(p.amount_paise || 0);
+      const ts = p.confirmed_at || p.created_at;
+      const k = dayKey(ts);
+      if (k && dailyMap.has(k)) dailyMap.get(k).revenuePaise += amt;
+      const tMs = new Date(ts).getTime();
+      for (const wb of weeklyBuckets) {
+        if (tMs >= wb.startMs && tMs < wb.endMs) {
+          wb.revenuePaise += amt;
+          break;
+        }
+      }
+      const linkedJob = jobById.get(p.job_id);
+      if (linkedJob && stationStats.has(linkedJob.printer_id)) {
+        stationStats.get(linkedJob.printer_id).revenuePaise += amt;
+      }
+    }
+
+    const analytics = {
+      dailyRevenue: Array.from(dailyMap.values()),
+      weeklyRevenue: weeklyBuckets.map(({ label, revenuePaise, jobsCount }) => ({ label, revenuePaise, jobsCount })),
+      busiestStations: Array.from(stationStats.values()).sort((a, b) => b.jobsCount - a.jobsCount || b.revenuePaise - a.revenuePaise),
+      colorSplit: { bwJobs, colorJobs, autoJobs, bwPages, colorPages },
+      supplyUsage: printers
+        .filter((p) => p.is_enabled)
+        .map((p) => ({
+          stationCode: p.station_code,
+          name: p.name,
+          paperLevel: Number(p.paper_level ?? 100),
+          tonerLevel: Number(p.toner_level ?? 100)
+        }))
+    };
+
     return {
       totalJobs,
       completedJobs,
@@ -57,6 +158,7 @@ export async function adminRoutes(fastify) {
       totalPrinters: printers.length,
       simulatedRevenuePaise,
       lowSupplyAlerts,
+      analytics,
       maintenanceMode: await repo.getSetting('maintenance_mode')
     };
   });

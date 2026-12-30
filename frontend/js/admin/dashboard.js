@@ -100,6 +100,162 @@ export async function initAdminDashboard() {
 
   let selectedJobId = null;
   let cachedJobs = [];
+  let revenuePeriod = 'daily';
+  let latestAnalytics = null;
+
+  function renderAnalytics(analytics) {
+    const gridEl = document.getElementById('admin-analytics-grid');
+    if (!gridEl || !analytics) return;
+    latestAnalytics = analytics;
+
+    // 1. Daily / Weekly Revenue Bar Chart (Inline SVG)
+    const series = revenuePeriod === 'weekly' ? (analytics.weeklyRevenue || []) : (analytics.dailyRevenue || []);
+    const maxRev = Math.max(100, ...series.map((d) => Number(d.revenuePaise || 0)));
+    const totalPeriodRev = series.reduce((sum, d) => sum + Number(d.revenuePaise || 0), 0);
+    const totalPeriodJobs = series.reduce((sum, d) => sum + Number(d.jobsCount || 0), 0);
+
+    const chartW = 320;
+    const chartH = 126;
+    const barSlot = series.length ? chartW / series.length : 40;
+    const barW = Math.min(28, Math.max(14, barSlot * 0.56));
+    const barsSvg = series.map((d, idx) => {
+      const val = Number(d.revenuePaise || 0);
+      const h = val > 0 ? Math.max(6, Math.round((val / maxRev) * 78)) : 3;
+      const x = Math.round(idx * barSlot + (barSlot - barW) / 2);
+      const y = 92 - h;
+      const fill = val > 0 ? '#F26B0F' : '#EAE3DE';
+      const rupees = (val / 100).toFixed(0);
+      return `
+        <g>
+          <rect x="${x}" y="${y}" width="${barW}" height="${h}" rx="6" fill="${fill}">
+            <title>${escapeHtml(d.label)}: ₹${(val / 100).toFixed(2)} (${d.jobsCount} jobs)</title>
+          </rect>
+          ${val > 0 ? `<text x="${x + barW / 2}" y="${y - 4}" text-anchor="middle" font-size="9" font-weight="700" fill="#141414">₹${rupees}</text>` : ''}
+          <text x="${x + barW / 2}" y="114" text-anchor="middle" font-size="9.5" font-weight="600" fill="#6B6B73">${escapeHtml(d.label)}</text>
+        </g>
+      `;
+    }).join('');
+
+    // 2. Busiest Stations
+    const stations = analytics.busiestStations || [];
+    const maxStJobs = Math.max(1, ...stations.map((st) => Number(st.jobsCount || 0)));
+    const stationsHtml = stations.length
+      ? stations.slice(0, 4).map((st) => {
+        const pct = Math.round((Number(st.jobsCount || 0) / maxStJobs) * 100);
+        return `
+          <div class="analytics-bar-row">
+            <div class="analytics-bar-head">
+              <strong>${escapeHtml(st.stationCode)}</strong>
+              <span>${st.jobsCount} jobs · ${formatPaise(st.revenuePaise)}</span>
+            </div>
+            <div class="analytics-bar-track">
+              <div class="analytics-bar-fill" style="width:${pct}%;"></div>
+            </div>
+          </div>
+        `;
+      }).join('')
+      : '<div class="admin-state-box">No station usage yet.</div>';
+
+    // 3. B&W vs Colour Split Donut (Inline SVG)
+    const cs = analytics.colorSplit || { bwJobs: 0, colorJobs: 0, autoJobs: 0, bwPages: 0, colorPages: 0 };
+    const totalPages = Math.max(0, Number(cs.bwPages || 0) + Number(cs.colorPages || 0));
+    const colorPct = totalPages > 0 ? Math.round((cs.colorPages / totalPages) * 100) : 0;
+    const bwPct = totalPages > 0 ? 100 - colorPct : 0;
+    const r = 34;
+    const circ = 2 * Math.PI * r;
+    const colorDash = totalPages > 0 ? (cs.colorPages / totalPages) * circ : 0;
+    const bwDash = totalPages > 0 ? circ - colorDash : circ;
+
+    // 4. Paper & Toner Usage
+    const supplies = analytics.supplyUsage || [];
+    const supplyHtml = supplies.length
+      ? supplies.slice(0, 4).map((sp) => {
+        const pLow = sp.paperLevel < 20;
+        const tLow = sp.tonerLevel < 20;
+        return `
+          <div class="analytics-bar-row">
+            <div class="analytics-bar-head">
+              <strong>${escapeHtml(sp.stationCode)}</strong>
+              <span>Paper ${sp.paperLevel}% · Toner ${sp.tonerLevel}%</span>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+              <div class="analytics-bar-track" title="Paper ${sp.paperLevel}%">
+                <div class="analytics-bar-fill" style="width:${sp.paperLevel}%;background:${pLow ? '#DC2626' : '#141414'};"></div>
+              </div>
+              <div class="analytics-bar-track" title="Toner ${sp.tonerLevel}%">
+                <div class="analytics-bar-fill" style="width:${sp.tonerLevel}%;background:${tLow ? '#DC2626' : '#F26B0F'};"></div>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('')
+      : '<div class="admin-state-box">No enabled stations.</div>';
+
+    gridEl.innerHTML = `
+      <article class="analytics-card">
+        <div class="analytics-card-head">
+          <div>
+            <div class="analytics-card-title">${revenuePeriod === 'weekly' ? 'Weekly Revenue (4w)' : 'Daily Revenue (7d)'}</div>
+            <div class="analytics-card-sub">${formatPaise(totalPeriodRev)} · ${totalPeriodJobs} jobs</div>
+          </div>
+        </div>
+        <svg viewBox="0 0 ${chartW} ${chartH}" style="width:100%;height:auto;display:block;" role="img" aria-label="Revenue bar chart">
+          ${barsSvg}
+        </svg>
+      </article>
+
+      <article class="analytics-card">
+        <div class="analytics-card-head">
+          <div>
+            <div class="analytics-card-title">Busiest Stations</div>
+            <div class="analytics-card-sub">Ranked by job volume</div>
+          </div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:10px;">${stationsHtml}</div>
+      </article>
+
+      <article class="analytics-card">
+        <div class="analytics-card-head">
+          <div>
+            <div class="analytics-card-title">B&amp;W vs Colour Split</div>
+            <div class="analytics-card-sub">${totalPages} total printed pages</div>
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:18px;">
+          <svg width="92" height="92" viewBox="0 0 92 92" role="img" aria-label="B&W vs Colour split chart" style="flex-shrink:0;">
+            <circle cx="46" cy="46" r="${r}" fill="none" stroke="#141414" stroke-width="12" stroke-dasharray="${bwDash.toFixed(2)} ${circ.toFixed(2)}" transform="rotate(-90 46 46)" />
+            ${colorDash > 0 ? `<circle cx="46" cy="46" r="${r}" fill="none" stroke="#F26B0F" stroke-width="12" stroke-dasharray="${colorDash.toFixed(2)} ${circ.toFixed(2)}" stroke-dashoffset="-${bwDash.toFixed(2)}" transform="rotate(-90 46 46)" />` : ''}
+            <text x="46" y="50" text-anchor="middle" font-size="12" font-weight="800" fill="#141414">${totalPages > 0 ? `${colorPct}%` : '0%'}</text>
+          </svg>
+          <div style="display:flex;flex-direction:column;gap:6px;font-size:0.82rem;flex:1;">
+            <div class="analytics-legend-item"><span class="analytics-dot" style="background:#141414;"></span><span>B&amp;W: <strong>${cs.bwPages}p</strong> (${bwPct}%)</span></div>
+            <div class="analytics-legend-item"><span class="analytics-dot" style="background:#F26B0F;"></span><span>Colour: <strong>${cs.colorPages}p</strong> (${colorPct}%)</span></div>
+            <div style="color:var(--text-secondary);font-size:0.76rem;">Jobs: ${cs.bwJobs} B&amp;W · ${cs.colorJobs} Colour · ${cs.autoJobs} Auto</div>
+          </div>
+        </div>
+      </article>
+
+      <article class="analytics-card">
+        <div class="analytics-card-head">
+          <div>
+            <div class="analytics-card-title">Paper &amp; Toner Levels</div>
+            <div class="analytics-card-sub">Black: Paper · Orange: Toner</div>
+          </div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:10px;">${supplyHtml}</div>
+      </article>
+    `;
+  }
+
+  document.querySelectorAll('[data-rev-period]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      revenuePeriod = btn.dataset.revPeriod;
+      document.querySelectorAll('[data-rev-period]').forEach((b) => {
+        b.classList.toggle('is-active', b.dataset.revPeriod === revenuePeriod);
+      });
+      if (latestAnalytics) renderAnalytics(latestAnalytics);
+    });
+  });
 
   function renderDetail(job) {
     if (!detailEl) return;
@@ -299,6 +455,7 @@ export async function initAdminDashboard() {
 
       renderJobList(cachedJobs);
       renderDetail(cachedJobs.find((x) => x.id === selectedJobId));
+      if (s.analytics) renderAnalytics(s.analytics);
     } catch (err) {
       statsEl.innerHTML = `<div class="admin-state-error" style="grid-column:1/-1;">Could not load dashboard metrics: ${escapeHtml(err.message)}</div>`;
     }
