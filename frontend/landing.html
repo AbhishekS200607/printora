@@ -8,7 +8,10 @@
   <link rel="icon" type="image/svg+xml" href="/assets/icons/favicon.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@700;800&family=Inter:wght@400;500;600;700&family=Unbounded:wght@700;800&display=swap" />
+  <link rel="preload" as="image" href="/assets/images/landing/hero.webp" fetchpriority="high" />
+  <link rel="modulepreload" href="/js/landing.js" />
+  <link rel="modulepreload" href="/js/api.js" />
+  <link id="google-fonts-css" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@700;800&family=Inter:wght@400;500;600;700&family=Unbounded:wght@700;800&display=swap" media="print" />
   <link rel="stylesheet" href="/css/landing.css" />
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#F26B0F" />
@@ -66,7 +69,7 @@
 
           <div class="hero-grid">
             <div class="hero-art">
-              <img src="/assets/images/landing/hero.webp" width="1567" height="603" alt="3D illustration of a desktop printer printing a page beside a smartphone" />
+              <img src="/assets/images/landing/hero.webp" width="1567" height="603" fetchpriority="high" decoding="async" alt="3D illustration of a desktop printer printing a page beside a smartphone" />
             </div>
             <div class="hero-copy">
               <h1 class="hero-title">SKIP<br/>THE<br/>LINE</h1>
@@ -96,7 +99,7 @@
               <h2 style="font-size:1.25rem;margin-top:4px;">Your place is held</h2>
               <p style="font-size:0.9rem;opacity:0.78;margin-top:4px;">First paid, first printed.</p>
             </div>
-            <img src="/assets/images/landing/queue.webp" width="168" height="168" alt="Three ordered document pages showing queue sequence" style="margin:0 auto;" />
+            <img src="/assets/images/landing/queue.webp" width="168" height="168" loading="lazy" decoding="async" alt="Three ordered document pages showing queue sequence" style="margin:0 auto;" />
           </div>
 
           <div class="bento-card bento-card--white">
@@ -416,6 +419,8 @@
   </footer>
 
   <script type="module">
+    const gf = document.getElementById('google-fonts-css');
+    if (gf) gf.media = 'all';
     import { initLandingPage } from '/js/landing.js';
     initLandingPage();
   </script>

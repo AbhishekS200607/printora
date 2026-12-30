@@ -66,7 +66,7 @@ export async function buildApp({ logger = false } = {}) {
 
   await app.register(compress, {
     global: true,
-    threshold: 1024,
+    threshold: 256,
     customTypes: /^(?!text\/event-stream)(text\/|application\/(json|javascript|xml)|image\/svg\+xml)/
   });
 
@@ -136,7 +136,9 @@ export async function buildApp({ logger = false } = {}) {
         setHdr('Cache-Control', 'public, max-age=31536000, immutable');
       } else if (/\.html$/i.test(normalized)) {
         setHdr('Cache-Control', 'no-cache');
-      } else if (/\/(css|js|assets)\//i.test(normalized)) {
+      } else if (/\/assets\//i.test(normalized)) {
+        setHdr('Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800');
+      } else if (/\/(css|js)\//i.test(normalized)) {
         setHdr('Cache-Control', 'public, max-age=3600, stale-while-revalidate=86400');
       } else {
         setHdr('Cache-Control', 'public, max-age=0, must-revalidate');
