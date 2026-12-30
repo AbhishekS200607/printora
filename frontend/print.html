@@ -214,6 +214,22 @@
 
     const storedMeta = sharedMeta || JSON.parse(sessionStorage.getItem('sp_last_file') || 'null');
     const localPdf = fileId ? await getLocalPdf(fileId) : null;
+    let previewPdf = localPdf;
+    if (!previewPdf && shareCode && sharedMeta) {
+      try {
+        const previewRes = await fetch(`/api/shared/${encodeURIComponent(shareCode)}/preview`, {
+          credentials: 'include'
+        });
+        if (previewRes.ok) {
+          const buf = await previewRes.arrayBuffer();
+          previewPdf = {
+            buffer: buf,
+            name: sharedMeta.filename || 'Shared Document.pdf',
+            size: sharedMeta.fileSizeBytes || buf.byteLength
+          };
+        }
+      } catch {}
+    }
 
     if (!shareLookupFailed && !sharedMeta && !localPdf && !storedMeta) {
       window.location.href = `/?station=${encodeURIComponent(stationCode)}`;
@@ -289,13 +305,16 @@
         document.getElementById('file-meta-label').textContent = `${totalPdfPages} pages · ${formatFileSize(sharedMeta.fileSizeBytes || 0)}`;
         const buyerWrap = document.getElementById('shared-buyer-wrap');
         if (buyerWrap) buyerWrap.style.display = 'flex';
-        const previewCanvas = document.getElementById('pdf-preview-canvas');
-        if (previewCanvas) previewCanvas.style.display = 'none';
-      } else if (localPdf) {
-        pdfDoc = await openPdfFromArrayBuffer(localPdf.buffer);
+        if (!previewPdf) {
+          const previewCanvas = document.getElementById('pdf-preview-canvas');
+          if (previewCanvas) previewCanvas.style.display = 'none';
+        }
+      }
+      if (previewPdf) {
+        pdfDoc = await openPdfFromArrayBuffer(previewPdf.buffer);
         totalPdfPages = pdfDoc.numPages;
-        document.getElementById('file-name-label').textContent = localPdf.name;
-        document.getElementById('file-meta-label').textContent = `${totalPdfPages} pages · ${formatFileSize(localPdf.size)}`;
+        document.getElementById('file-name-label').textContent = previewPdf.name;
+        document.getElementById('file-meta-label').textContent = `${totalPdfPages} pages · ${formatFileSize(previewPdf.size)}`;
         await renderPage();
         detectPdfPageColors(pdfDoc).then((res) => {
           pageColors = res.pageColors;

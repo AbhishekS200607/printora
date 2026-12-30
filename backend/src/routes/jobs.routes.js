@@ -536,4 +536,28 @@ export async function jobsRoutes(fastify) {
       expiresAt: printFile.share_expires_at
     };
   });
+
+  // Classmate: stream shared PDF bytes for in-browser preview (rate-limited, 410 if revoked/expired)
+  fastify.get('/api/shared/:shareCode/preview', {
+    preHandler: [sharedLookupLimiter]
+  }, async (request, reply) => {
+    const printFile = await repo.getPrintFileByShareCode(request.params.shareCode);
+    if (!printFile || printFile.status !== 'STORED') {
+      throw Errors.notFound('Shared print link');
+    }
+    if (printFile.share_revoked_at || !printFile.share_expires_at || new Date(printFile.share_expires_at).getTime() <= Date.now()) {
+      return reply.status(410).send({
+        error: {
+          code: 'SHARE_EXPIRED',
+          message: 'This shared print link has expired or been closed.',
+          requestId: request.id,
+          retryable: false
+        }
+      });
+    }
+    const buffer = await storageService.downloadTempPdf(printFile.storage_path);
+    reply.header('Content-Type', 'application/pdf');
+    reply.header('Cache-Control', 'private, max-age=60');
+    return reply.send(buffer);
+  });
 }
