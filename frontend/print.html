@@ -201,20 +201,21 @@
     }
 
     let sharedMeta = null;
+    let shareLookupFailed = false;
     if (shareCode) {
       try {
         sharedMeta = await apiFetch(`/shared/${encodeURIComponent(shareCode)}`);
       } catch (err) {
+        shareLookupFailed = true;
         notify('ERROR', 'Invalid shared link', err.message || 'This shared print link is expired or invalid.');
         setTimeout(() => { window.location.href = `/?station=${encodeURIComponent(stationCode)}`; }, 1800);
-        return;
       }
     }
 
     const storedMeta = sharedMeta || JSON.parse(sessionStorage.getItem('sp_last_file') || 'null');
     const localPdf = fileId ? await getLocalPdf(fileId) : null;
 
-    if (!sharedMeta && !localPdf && !storedMeta) {
+    if (!shareLookupFailed && !sharedMeta && !localPdf && !storedMeta) {
       window.location.href = `/?station=${encodeURIComponent(stationCode)}`;
     }
 
@@ -728,7 +729,7 @@
       if (pdfDoc && currentPage < totalPhysical) { currentPage++; await renderPage(); }
     });
 
-    init();
+    if (!shareLookupFailed) init();
 
     const shareLink = document.getElementById('share-class-link');
     if (shareLink && fileId && !shareCode) {
