@@ -379,3 +379,19 @@ test('Spoofed X-Forwarded-For headers cannot reset login rate limits', async () 
 
   await app.close();
 });
+
+test('GET /?station=CODE opens the app while GET / serves the landing page', async () => {
+  process.env.NODE_ENV = 'test';
+  resetLocalStore();
+  const app = await buildApp();
+
+  const rootRes = await app.inject({ method: 'GET', url: '/' });
+  assert.equal(rootRes.statusCode, 200);
+  assert.ok(rootRes.body.includes('initLandingPage'));
+
+  const qrRes = await app.inject({ method: 'GET', url: '/?station=LIB-01' });
+  assert.equal(qrRes.statusCode, 200);
+  assert.ok(qrRes.body.includes('initHomeDashboard'));
+
+  await app.close();
+});

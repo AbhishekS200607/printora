@@ -141,5 +141,10 @@ export async function buildApp({ logger = false } = {}) {
     }
   });
 
+  app.get('/', async (request, reply) => {
+    const station = String(request.query?.station || '').trim();
+    return reply.sendFile(station ? 'index.html' : 'landing.html');
+  });
+
   return app;
 }
