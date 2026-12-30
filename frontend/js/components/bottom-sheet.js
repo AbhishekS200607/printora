@@ -1,4 +1,5 @@
-export function openBottomSheet({ title, contentEl }) {
+export function openBottomSheet({ title, contentEl, content }) {
+  const bodyEl = contentEl || content;
   const backdrop = document.createElement('div');
   backdrop.className = 'backdrop open';
   backdrop.setAttribute('role', 'dialog');
@@ -20,7 +21,7 @@ export function openBottomSheet({ title, contentEl }) {
   closeBtn.textContent = 'Close';
   header.appendChild(closeBtn);
 
-  sheet.append(handle, header, contentEl);
+  sheet.append(handle, header, bodyEl || document.createTextNode(''));
   backdrop.appendChild(sheet);
   document.body.appendChild(backdrop);
 

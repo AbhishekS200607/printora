@@ -239,7 +239,7 @@ export async function initHomeDashboard() {
       });
       body.appendChild(btn);
     });
-    const sheet = openBottomSheet({ title: 'Select print station', content: body });
+    const sheet = openBottomSheet({ title: 'Select print station', contentEl: body });
   });
 
   retryBtn.addEventListener('click', loadAll);
