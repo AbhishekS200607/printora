@@ -321,8 +321,23 @@ export async function jobsRoutes(fastify) {
       paymentReconciliationService.getUpiCheckoutConfig()
     ]);
 
+    let safeJob = job;
+    if (job.release_pin && (job.shared_from_file_id || job.share_code) && actor.type !== 'admin') {
+      const sharedFile = job.shared_from_file_id
+        ? await repo.getPrintFileById(job.shared_from_file_id)
+        : await repo.getPrintFileByShareCode(job.share_code);
+      const isCreator = sharedFile && (
+        (actor.userId && (sharedFile.user_id === actor.userId || sharedFile.shared_by_user_id === actor.userId)) ||
+        (actor.sessionId && sharedFile.guest_session_id === actor.sessionId)
+      );
+      if (!isCreator) {
+        const { release_pin, ...rest } = job;
+        safeJob = rest;
+      }
+    }
+
     return {
-      job,
+      job: safeJob,
       printer,
       events,
       payment,

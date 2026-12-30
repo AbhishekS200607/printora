@@ -144,6 +144,7 @@
                     <div style="font-size:0.78rem;">${escapeHtml(o.orderCode)} · ${o.copies} cop${o.copies > 1 ? 'ies' : 'y'} · ${escapeHtml(o.colorMode === 'color' ? 'Colour' : o.colorMode === 'auto' ? 'Smart Split' : 'B&W')}</div>
                   </div>
                   <div style="text-align:right;">
+                    ${o.releasePin ? `<span class="demo-pill" style="font-size:0.78rem;padding:2px 8px;margin-right:4px;">PIN: <strong>${escapeHtml(o.releasePin)}</strong></span>` : ''}
                     <span class="badge ${statusBadgeClass(o.status)}">${escapeHtml(o.status)}</span>
                     <div style="font-size:0.74rem;margin-top:3px;">${escapeHtml(formatIndianDateTime(o.paidAt || o.createdAt))}</div>
                   </div>

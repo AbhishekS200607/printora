@@ -425,7 +425,7 @@ export const repo = {
     if (!env.localDevMode) {
       let q = getSupabaseAdmin()
         .from('print_jobs')
-        .select('id, order_code, user_id, payer_label, buyer_label, copies, color_mode, status, created_at')
+        .select('id, order_code, user_id, payer_label, buyer_label, copies, color_mode, status, release_pin, created_at')
         .in('status', VISIBLE)
         .order('created_at', { ascending: false })
         .limit(100);
@@ -460,6 +460,7 @@ export const repo = {
         copies: j.copies,
         colorMode: j.color_mode,
         status: j.status,
+        releasePin: j.status === 'HELD' ? (j.release_pin || null) : null,
         paidAt: payByJob.get(j.id) || j.created_at,
         createdAt: j.created_at
       }));
@@ -476,6 +477,7 @@ export const repo = {
         copies: j.copies,
         colorMode: j.color_mode,
         status: j.status,
+        releasePin: j.status === 'HELD' ? (j.release_pin || null) : null,
         paidAt: pay?.confirmed_at || j.created_at,
         createdAt: j.created_at
       };

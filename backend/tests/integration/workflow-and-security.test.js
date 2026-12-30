@@ -590,7 +590,16 @@ test('Shared print link tracks classmate payments, holds job as HELD until 4-dig
   const otp = simRes.json().job.release_pin;
   assert.match(otp, /^\d{4}$/);
 
-  // Creator views paid/active classmate orders (never exposing release_pin or full email)
+  // Classmate's GET /api/jobs/:jobId must NOT expose the creator's collection PIN
+  const mateStatus = await app.inject({
+    method: 'GET',
+    url: `/api/jobs/${mateJob.id}`,
+    headers: { cookie: mateCookie }
+  });
+  assert.equal(mateStatus.statusCode, 200);
+  assert.equal(mateStatus.json().job.release_pin, undefined);
+
+  // Creator views paid/active classmate orders WITH the collection PIN (for creator to collect)
   const ordersRes = await app.inject({
     method: 'GET',
     url: `/api/files/${fileId}/share/orders`,
@@ -600,7 +609,7 @@ test('Shared print link tracks classmate payments, holds job as HELD until 4-dig
   assert.equal(ordersRes.json().orders.length, 1);
   assert.equal(ordersRes.json().orders[0].displayName, 'Sahil 21CS01');
   assert.equal(ordersRes.json().orders[0].status, 'HELD');
-  assert.equal(ordersRes.json().orders[0].release_pin, undefined);
+  assert.equal(ordersRes.json().orders[0].releasePin, otp);
 
   // Classmate releases job at kiosk using 4-digit OTP (one-time)
   const relRes = await app.inject({

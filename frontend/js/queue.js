@@ -96,33 +96,40 @@ export async function initStatusPage() {
         <p style="color:var(--error);font-size:0.9rem;">${escapeHtml(job.failure_reason || 'This print job did not complete.')}</p>
       `;
     } else if (job.status === 'HELD') {
-      heroEl.innerHTML = `
-        <span class="demo-pill" style="font-size:0.85rem;padding:6px 14px;">Held Until At Station</span>
-        <h2 style="font-size:1.35rem;font-weight:800;margin-top:6px;">Order #${escapeHtml(job.order_code)}</h2>
-        <p style="color:var(--text-secondary);font-size:0.92rem;max-width:320px;">
-          Go to <strong>${escapeHtml(printer?.name || 'the printer')}</strong> and enter this 4-digit Pickup OTP on the Kiosk screen, or tap Release Now once you are at the printer.
-        </p>
-        <div class="card" style="width:100%;max-width:260px;padding:16px;margin-top:6px;background:var(--primary-soft,#FFF0E6);border:1.5px solid rgba(242,107,15,0.35);">
-          <div style="font-size:0.74rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-secondary);">4-Digit Pickup OTP</div>
-          <div style="font-size:2.3rem;font-weight:800;letter-spacing:0.18em;color:var(--text);font-variant-numeric:tabular-nums;">${escapeHtml(job.release_pin || '••••')}</div>
-        </div>
-        <div class="row-wrap" style="justify-content:center;margin-top:8px;">
-          <button type="button" id="release-qr-btn" class="btn btn-primary">I'm at the printer — Release Now</button>
-          <a href="/release.html?station=${encodeURIComponent(printer?.station_code || 'LIB-01')}" class="btn btn-secondary">Open OTP Keypad</a>
-        </div>
-      `;
-      document.getElementById('release-qr-btn')?.addEventListener('click', async () => {
-        try {
-          await apiFetch(`/jobs/${job.id}/release`, {
-            method: 'POST',
-            body: {}
-          });
-          notify('SUCCESS', 'Released to printer', 'Your job is now in the print queue.');
-          await loadStatus();
-        } catch (err) {
-          notify('ERROR', 'Release failed', err.message);
-        }
-      });
+      if (job.release_pin) {
+        heroEl.innerHTML = `
+          <span class="demo-pill" style="font-size:0.85rem;padding:6px 14px;">Held Until At Station</span>
+          <h2 style="font-size:1.35rem;font-weight:800;margin-top:6px;">Order #${escapeHtml(job.order_code)}</h2>
+          <p style="color:var(--text-secondary);font-size:0.92rem;max-width:320px;">
+            Enter this 4-digit Collection PIN on the Kiosk screen at <strong>${escapeHtml(printer?.name || 'the printer')}</strong>, or release now.
+          </p>
+          <div class="card" style="width:100%;max-width:260px;padding:16px;margin-top:6px;background:var(--primary-soft,#FFF0E6);border:1.5px solid rgba(242,107,15,0.35);">
+            <div style="font-size:0.74rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-secondary);">4-Digit Collection PIN</div>
+            <div style="font-size:2.3rem;font-weight:800;letter-spacing:0.18em;color:var(--text);font-variant-numeric:tabular-nums;">${escapeHtml(job.release_pin)}</div>
+          </div>
+          <div class="row-wrap" style="justify-content:center;margin-top:8px;">
+            <button type="button" id="release-qr-btn" class="btn btn-primary">I'm at the printer — Release Now</button>
+            <a href="/release.html?station=${encodeURIComponent(printer?.station_code || 'LIB-01')}" class="btn btn-secondary">Open PIN Keypad</a>
+          </div>
+        `;
+        document.getElementById('release-qr-btn')?.addEventListener('click', async () => {
+          try {
+            await apiFetch(`/jobs/${job.id}/release`, { method: 'POST', body: {} });
+            notify('SUCCESS', 'Released to printer', 'Your job is now in the print queue.');
+            await loadStatus();
+          } catch (err) {
+            notify('ERROR', 'Release failed', err.message);
+          }
+        });
+      } else {
+        heroEl.innerHTML = `
+          <span class="demo-pill" style="font-size:0.85rem;padding:6px 14px;">Paid &amp; Held for Collection</span>
+          <h2 style="font-size:1.35rem;font-weight:800;margin-top:6px;">Order #${escapeHtml(job.order_code)}</h2>
+          <p style="color:var(--text-secondary);font-size:0.92rem;max-width:320px;">
+            Your payment is confirmed. The link creator has the 4-digit Collection PIN to release &amp; print your copy at <strong>${escapeHtml(printer?.name || 'the printer')}</strong>.
+          </p>
+        `;
+      }
     } else {
       const subText = job.status === 'QUEUED'
         ? `Queue #${job.queue_position || 1} · Est. wait ${formatDuration(job.estimated_wait_seconds)}`
@@ -176,33 +183,40 @@ export async function initStatusPage() {
         </div>
       `;
     } else if (job.status === 'HELD') {
-      heroEl.innerHTML = `
-        <span class="demo-pill" style="font-size:0.85rem;padding:6px 14px;">Held Until At Station</span>
-        <h2 style="font-size:1.35rem;font-weight:800;margin-top:6px;">Order #${escapeHtml(job.order_code)}</h2>
-        <p style="color:var(--text-secondary);font-size:0.92rem;max-width:320px;">
-          Go to <strong>${escapeHtml(printer?.name || 'the printer')}</strong> and enter this 4-digit Pickup OTP on the Kiosk screen, or tap Release Now once you are at the printer.
-        </p>
-        <div class="card" style="width:100%;max-width:260px;padding:16px;margin-top:6px;background:var(--primary-soft,#FFF0E6);border:1.5px solid rgba(242,107,15,0.35);">
-          <div style="font-size:0.74rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-secondary);">4-Digit Pickup OTP</div>
-          <div style="font-size:2.3rem;font-weight:800;letter-spacing:0.18em;color:var(--text);font-variant-numeric:tabular-nums;">${escapeHtml(job.release_pin || '••••')}</div>
-        </div>
-        <div class="row-wrap" style="justify-content:center;margin-top:8px;">
-          <button type="button" id="release-qr-btn" class="btn btn-primary">I'm at the printer — Release Now</button>
-          <a href="/release.html?station=${encodeURIComponent(printer?.station_code || 'LIB-01')}" class="btn btn-secondary">Open OTP Keypad</a>
-        </div>
-      `;
-      document.getElementById('release-qr-btn')?.addEventListener('click', async () => {
-        try {
-          await apiFetch(`/jobs/${job.id}/release`, {
-            method: 'POST',
-            body: {}
-          });
-          notify('SUCCESS', 'Released to printer', 'Your job is now in the print queue.');
-          await loadStatus();
-        } catch (err) {
-          notify('ERROR', 'Release failed', err.message);
-        }
-      });
+      if (job.release_pin) {
+        heroEl.innerHTML = `
+          <span class="demo-pill" style="font-size:0.85rem;padding:6px 14px;">Held Until At Station</span>
+          <h2 style="font-size:1.35rem;font-weight:800;margin-top:6px;">Order #${escapeHtml(job.order_code)}</h2>
+          <p style="color:var(--text-secondary);font-size:0.92rem;max-width:320px;">
+            Enter this 4-digit Collection PIN on the Kiosk screen at <strong>${escapeHtml(printer?.name || 'the printer')}</strong>, or release now.
+          </p>
+          <div class="card" style="width:100%;max-width:260px;padding:16px;margin-top:6px;background:var(--primary-soft,#FFF0E6);border:1.5px solid rgba(242,107,15,0.35);">
+            <div style="font-size:0.74rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-secondary);">4-Digit Collection PIN</div>
+            <div style="font-size:2.3rem;font-weight:800;letter-spacing:0.18em;color:var(--text);font-variant-numeric:tabular-nums;">${escapeHtml(job.release_pin)}</div>
+          </div>
+          <div class="row-wrap" style="justify-content:center;margin-top:8px;">
+            <button type="button" id="release-qr-btn" class="btn btn-primary">I'm at the printer — Release Now</button>
+            <a href="/release.html?station=${encodeURIComponent(printer?.station_code || 'LIB-01')}" class="btn btn-secondary">Open PIN Keypad</a>
+          </div>
+        `;
+        document.getElementById('release-qr-btn')?.addEventListener('click', async () => {
+          try {
+            await apiFetch(`/jobs/${job.id}/release`, { method: 'POST', body: {} });
+            notify('SUCCESS', 'Released to printer', 'Your job is now in the print queue.');
+            await loadStatus();
+          } catch (err) {
+            notify('ERROR', 'Release failed', err.message);
+          }
+        });
+      } else {
+        heroEl.innerHTML = `
+          <span class="demo-pill" style="font-size:0.85rem;padding:6px 14px;">Paid &amp; Held for Collection</span>
+          <h2 style="font-size:1.35rem;font-weight:800;margin-top:6px;">Order #${escapeHtml(job.order_code)}</h2>
+          <p style="color:var(--text-secondary);font-size:0.92rem;max-width:320px;">
+            Your payment is confirmed. The link creator has the 4-digit Collection PIN to release &amp; print your copy at <strong>${escapeHtml(printer?.name || 'the printer')}</strong>.
+          </p>
+        `;
+      }
     } else {
       collectCardEl.style.display = 'none';
     }
